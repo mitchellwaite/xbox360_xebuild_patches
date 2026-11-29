@@ -263,6 +263,14 @@ MAKEPATCH 0x0000B510
 	lhz %r3, 6(0)
 	li %r4, 0x21
 	andc %r3, %r3, %r4
+.ifdef dd1
+	# DD1 (notes/DD1Support.md): set the flags a retail CB/CD chain leaves
+	# in the HV header (0x2 and 0x8). The DD1 chain's SD 12611 adds none,
+	# and without them the key-status check after the KV load (0x7310)
+	# switches the console to manufacturing mode, so XAM boots
+	# MfgBootLauncher.xex instead of the dashboard.
+	ori %r3, %r3, 0xA
+.endif
 	sth %r3, 6(0)
 .endif
 
@@ -1070,6 +1078,13 @@ KMAKEPATCH 0x800F98E0
 0:
    b 0x10
 9:
+
+#============================================================================
+# Waternoose DD1 support (see notes/DD1Support.md)
+#============================================================================
+.ifdef dd1
+.include "dd1_patch.S"
+.endif
 
 # done with patch section
 

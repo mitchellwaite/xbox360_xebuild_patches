@@ -1,6 +1,6 @@
-# 17489 on a DD1 Waternoose
+# 17489 and 17559 on a DD1 Waternoose
 
-Notes from getting the 17489 devkit kernel and hypervisor (HV 21256.18) running on a DD1 CPU (PVR `0x00710100`). The patches are in `src/KHV/17489_XDKBuild/inc/dd1_patch.S`. The comments in that file say what each change does and why. This page covers the background: how the work went, what was ruled out, and what's still open.
+Notes from getting the 17489 devkit kernel and hypervisor (HV 21256.18) running on a DD1 CPU (PVR `0x00710100`). The patches are in `src/KHV/17489_XDKBuild/inc/dd1_patch.S`. The comments in that file say what each change does and why. This page covers the background: how the work went, what was ruled out, and what's still open. The same set ported to the 17559 retail HV and kernel is in `src/KHV/17559/inc/dd1_patch.S` ([17559 retail](#17559-retail)).
 
 ## Status
 
@@ -14,6 +14,7 @@ The 17489 SE boots to the dashboard on a DD1 XeDK. With a real devkit hard drive
 | Without sections 1, 2 and 2b (TLB way select, hardware page table) | Boots, so they were removed ([below](#removed-sections)) |
 | `dd1_skip_kpad` | Assembles, not tested |
 | Other 17489 XDKBuild variants (`sb`, `jtag`, `jtag_flash`) with `dd1` | Not built or tested |
+| 17559 retail, `khv_17559_dd1` | With the real fuses, boots through the kernel to `MfgBootLauncher.xex` (fixed by the FlagFixer change, not yet retested) |
 
 To build it, use `src\KHV\17489_XDKBuild\khv_vfuses_flash_dd1.S`, which sets `vfuses` and `dd1`. Without `dd1`, the XDKBuild output is unchanged.
 
@@ -57,7 +58,7 @@ Once it booted, sections 1, 2 and 2b were left out as a test. It still booted, s
 
 ## Patch reference
 
-All in `dd1_patch.S`. HV addresses are HV offsets; kernel addresses are VAs. Sections 1, 2, 6 and 8 were [removed](#removed-sections), and the rest kept their numbers.
+All in the 17489 `dd1_patch.S` (the 17559 addresses are [below](#17559-retail)). HV addresses are HV offsets; kernel addresses are VAs. Sections 1, 2, 6 and 8 were [removed](#removed-sections), and the rest kept their numbers.
 
 | Section | Where | What |
 | - | - | - |
@@ -98,28 +99,78 @@ Kind A runs exactly the DD1 sequence. Code that branches straight to the old `lw
 
 ### Regenerating `dd1_patch.S`
 
-`dd1_patch.S` is generated, so don't edit it by hand. The scripts are in [`dd1_tools/`](dd1_tools/):
+`dd1_patch.S` is generated for both versions, so don't edit it by hand. The scripts are in [`dd1_tools/`](dd1_tools/):
 
 | File | What |
 | - | - |
-| `find_kpad_sites.py` | Lists the kernel `mtmsrd` sites that need the gap: every 64-bit `mtmsrd` in `.xedata`/`.text` that isn't followed by a `bc` and isn't already padded |
-| `kpad_sites.txt` | Its output for stock 17489 (298 sites) |
-| `gen_dd1.py` | Writes `dd1_patch.S`. Sections 3, 5, 7 and 9 are fixed text in the script (`HEAD`), and section 4 is generated from the site list. It also writes `<out>.kpad`, which lists each site's kind and cave address |
-| `verify_dd1.py` | Applies a built patch list to the stock image and checks every section. It follows every trampoline path word by word, then runs the kernel's lwarx/stwcx scan on the result, which must flag only the 4 stock exceptions. It compares the section 3 cave against the 1838.1 DD1 HV, and checks the removed sections too if they're put back |
+| `find_kpad_sites.py` | Lists the kernel `mtmsrd` sites that need the gap: every 64-bit `mtmsrd` in the kernel's code sections (from its PE headers) that isn't followed by a `bc` and isn't already padded |
+| `kpad_sites_17489.txt`, `kpad_sites_17559.txt` | Its output for the stock images (298 and 256 sites) |
+| `head_17489.S`, `head_17559.S` | The fixed text of each version's `dd1_patch.S`: every section except the section 4 trampolines |
+| `gen_dd1.py` | Writes `dd1_patch.S` for one version: its head file, then section 4 generated from the site list and packed into that version's kernel cave. It also writes `<out>.kpad`, which lists each site's kind and cave address |
+| `verify_dd1.py` | Applies a built patch list to the stock image and checks every section for that version. It follows every trampoline path word by word, then runs the 17489 debug kernel's lwarx/stwcx scan on the result, which must flag only what it flags on the stock image. It compares the section 3 cave against the 1838.1 DD1 HV, and for 17489 checks the removed sections too if they're put back |
 
-They all read the decompressed, unpatched SE image (HV at 0, kernel at `0x40000`). The first line of `tools/patch_bl/patch_kernel_blob.sh` writes it as `se_17489_dec.bin`. From the repo root:
+They all read the decompressed, unpatched SE/CE image (HV at 0, kernel at `0x40000`). For 17489, the first line of `tools/patch_bl/patch_kernel_blob.sh` writes it as `se_17489_dec.bin`. From the repo root:
 
 ```sh
 mkdir -p output
-# only needed if the kernel changes; the result should match kpad_sites.txt
+# only needed if the kernel changes; the result should match kpad_sites_17489.txt
 python notes/dd1_tools/find_kpad_sites.py tools/patch_bl/se_17489_dec.bin > output/kpad_sites.txt
-python notes/dd1_tools/gen_dd1.py notes/dd1_tools/kpad_sites.txt tools/patch_bl/se_17489_dec.bin output/dd1_patch.S
+python notes/dd1_tools/gen_dd1.py 17489 notes/dd1_tools/kpad_sites_17489.txt tools/patch_bl/se_17489_dec.bin output/dd1_patch.S
 cp output/dd1_patch.S src/KHV/17489_XDKBuild/inc/
 # build khv_vfuses_flash_dd1.S as usual, then:
-python notes/dd1_tools/verify_dd1.py src/KHV/17489_XDKBuild/khv_vfuses_flash_dd1.bin tools/patch_bl/se_17489_dec.bin <HV_1838.1.bin> output/dd1_patch.S.kpad
+python notes/dd1_tools/verify_dd1.py 17489 src/KHV/17489_XDKBuild/khv_vfuses_flash_dd1.bin tools/patch_bl/se_17489_dec.bin <HV_1838.1.bin> output/dd1_patch.S.kpad
 ```
 
-The verifier ends with `RESULT: PASS` or a failure count. The 1838.1 HV isn't in the repo, so pass your own dump. To change the text of any other section, edit `HEAD` in `gen_dd1.py` and regenerate. With the files as they are now, the generator reproduces `dd1_patch.S` exactly, and the current build passes.
+For 17559, use `17559`, `kpad_sites_17559.txt`, the decompressed 17559 CE, `src/KHV/17559/inc/` and `src/KHV/17559/khv_17559_dd1.bin` instead.
+
+The verifier ends with `RESULT: PASS` or a failure count. The 1838.1 HV isn't in the repo, so pass your own dump. To change the text of any other section, edit that version's head file and regenerate. With the files as they are now, the generator reproduces both `dd1_patch.S` files exactly, and both current builds pass.
+
+## 17559 retail
+
+`src/KHV/17559/inc/dd1_patch.S` is the 17489 set ported to the 17559 retail HV and kernel. It's built by `src\KHV\17559\khv_17559_dd1.S`, which sets `vfuses` (as `khv_17559_glitch2m` does) and `dd1`. `khv_17559.S` includes the file only when `dd1` is set, so the other 17559 builds are unchanged. It hasn't been run on hardware. The CE would be patched offline the same way as the SE ([Boot chain](#boot-chain)); booting a retail CE from the devkit SD 12611 is fine.
+
+The 17559 HV code these patches touch is the 17489 code at another address, so the reasoning above carries over. It keeps the 17489 section numbers:
+
+| Section | 17489 | 17559 |
+| - | - | - |
+| 3 | HV `0x8E18` → cave `0xF100` | HV `0x9158` → cave `0xF100`. The power transition (`0x8E00`) is 17489's moved by `0x340`, word for word apart from one `r2` offset |
+| 5 | HV `0x90E4`–`0x9160` → cave `0xF180` | HV `0x9424`–`0x94A0` → cave `0xF180`. `HvpSetPowerMode` (`0x9370`) moved by `0x340` |
+| 7 | Kernel `0x801B210C`: `twui` → `b 0x801B24DC` | Kernel `0x8015EC34`: `clrlwi r11,r11,0` → `ori r11,r11,0x200` |
+| 9 | HV `0x6DB8` stub, stores 0 | HV `0x6E68` stub (`TheBigAnnoyingHvKeyFunction`, only caller `0x76D0`), stores 1 |
+| 10 | — | HV `0xA3F4`: `bl hv_panic` → `nop` (17559 only) |
+| FlagFixer | — | `khv_17559.S` FlagFixer (`0xB510`), with `dd1`: `word_6 \|= 0xA` after the `0x21` clear (17559 only) |
+| 4 | 298 sites, cave `0x801C2000`–`0x801C3ABF` | 256 sites (A 199, B 15, C 42), cave `0x80162000`–`0x8016371B` |
+
+What's different from 17489:
+
+- **Section 7.** The retail `VdDetectSystemType` (`0x8015EB40`) has no asserts. PVR `0x710200` or `0x710300` goes straight to type 1, and anything else is sorted by GPU ID, which with a Xenon GPU ends at type 6, as 17489 does after its asserts. The patch replaces the no-op `clrlwi` after `mfpvr` with `ori r11,r11,0x200`, so `0x710100` reads as `0x710300` and gets type 1. The compares are exact, so other PVRs keep their result (apart from `0x710000`).
+- **Section 9.** The function is the same as 17489's `sub_6DB8`. It rejects S2 at `0x701C` and S3 at `0x7178`, both ending in `hv_panic` (`0x218`, POST `0xFF`). The base 17559 set patches its final store (`0x72F0`) to write 1 to dword `0x74`, where the 17489 set writes 0, so the stub stores 1. The HV only reads bytes `0x74` and `0x75` (the fuse/LDV check at `0x9738`), which are 0 either way. The fallback patches in the comment are at `0x7008` (S2) and `0x7174` or `0x70D8` (S3); they assemble to the encodings given there. The vfuses-only base patch at `0x71EC` is inside the stubbed function, so it never runs.
+- **Section 4.** The retail kernel has no lwarx/stwcx scan (no message string, nothing builds the `mtmsree` constant). The three trampoline kinds are the same anyway, so the cave runs the DD1 sequence exactly. The one re-encoded follower is the `b` at `0x800671A0` (kind B site `0x8006719C`), which still goes to `0x80067160`. Run over the retail kernel, the 17489-style scan flags the same 4 places before and after the patches (`0x80076018`, `0x8007601C`, `0x80078684`, `0x8007868C`).
+- **Kernel cave.** `.text` ends at `0x801616C8`. The rest of that 64KB page, up to `.data` at `0x80170000`, is zero, and no other 17559 patch uses it. That's the same position the 17489 cave has relative to its `.text`. The base set's own kernel code lives in `XeKeysConsoleSignatureVerification` (`0x8010BF40`).
+- **HV caves.** `0xF100`–`0xF1BF` is zero in 17559 too. The base set's FlagFixer and syscall 0 backdoor use `0xB510`–`0xB633`.
+- **Section 10, retail HV on devkit fuses.** The first boot (2026-11-29) went from the 4BL's POST `0x52` straight to `0xFF`, with a valid IDCODE. The PicoTitan misses the HV's `0x59` and `0x5A` even on 17489, so this only says the panic came before `0x5B`. The cause is a check 17559 adds at the end of the fuse parser `sub_A120` (17489's `sub_9DD0`, which ends without it):
+  - It builds a mode byte (`r2+0x16615`) from fuse line 1, one bit per byte. `0F0F0F0F0F0F0F0F` gives 0 and `…0FF0` gives 1.
+  - HV header dword `0x30` bit `0x8000` is set in the retail HV (`0x00008000`) and clear in the 17489 XDK HV (`0x00046000`).
+  - Mode 0 or 2 with the bit set panics at `0xA3F4`. Mode 1, 3 or 4 with it clear panics at `0xA408`.
+
+  dd1build's placeholder virtual fuses had line 1 = `0F0F0F0F0F0F0F0F`, so mode 0, the same mode the 17489 HV ran with. The console's real fuses (line 1 = `0F0F0F0F0F0F0FF0`, line 2 = `0x00000000000F0000`) give mode 1 and pass this check, and `sub_1C50`'s minimum (line 2 count 12 ≥ `0x0B`) too. Section 10 nops the `0xA3F4` panic. The other mode-0 paths are ones 17489 already ran, and the minimum-version check in `sub_1C50` (new in 17559) returns early for mode 0, because `sub_1B10` sets `r2+0x16AAC` to -1. Retail-pattern virtual fuses would avoid the patch, but mode 1 then needs fuse line 2's nibble count (`r2+0x163A0`) to be at least `0x0B` (line 2 here is 0), and the HV would treat the XeDK as retail. The other 17559-only panics on the path to the kernel are a static range check in `generate_hypervisor_hash_F0` and the shared assert helper `sub_29D8`.
+- **HV header flags, manufacturing mode.** With the real fuses, the second boot went all the way to kernel POST `0x79` (LOAD_XAM), and XAM then started `MfgBootLauncher.xex` (ring of light alternating red and green). The chain to that:
+  - XAM's `XamIsSystemInManufacturingMode` is `XeKeysGetStatus() & 8`. With bit 8 set, `XamSystemStartupTaskProc` uses launch reason 6, and `DetermineTitleParamsFromReason` maps that to `\SystemRoot\MfgBootLauncher.xex`.
+  - The kernel's `XeKeysGetStatus` returns `HvxKeysGetStatus` (syscall `0x32`) unchanged, which returns HV dword `0x30`. Its only writer is `sub_3830(set, clear)`, and the only caller that sets bit 8 is `sub_7310`, run after the KV is loaded (`0x7478`).
+  - `sub_7310` leaves bit 8 clear only if the KV is loaded (status `0x80`), KV byte `0x18` (its manufacturing-mode byte) is 0, and either status `0x2000` is set (nothing sets it) or the HV header flags (`word_6`) have bit 0 clear and bits 1 and 3 set.
+  - Status `0x80` comes from `sub_73C0`: every field in a 57-entry table (offsets at HV `0x10E48`, sizes at `0x10EC0`) must be non-zero. Right before that, `HvpKeysInitialize` fills KV `+0xF0` with an HMAC keyed by HV `0x18`, so a KV without that key (like the donor KV here) still passes. Checked offline against this KV: nothing else is empty, and its region (`0x00FF`) doesn't trigger the retail-HV KV wipe at `0x7868`.
+  - On the DD1 chain `word_6` is 0. SD 12611 ORs in its own header flags (`0`), and adds patch-slot bits (`0x1000`/`0x2000`/`0x4000`/`0x8000`) only for a valid update slot. FlagFixer then clears `0x21`. A retail CB/CD chain leaves bits 1 and 3 set; the base set's RGH1 FlagFixer writes `0xD01E`.
+
+  With `dd1` set, the FlagFixer in `khv_17559.S` now ORs `0xA` into `word_6` right after clearing `0x21`. `sub_7310` itself is unpatched. The kernel also gets `word_6` in `r3` at entry. 17489's copy of `sub_7310` (`0x7260`, called at `0x73C8`) is the same, so 17489 probably set bit 8 too and the devkit XAM went to the dashboard anyway; that wasn't checked.
+- **One more PVR compare.** `HvpKeysSetKey` (`0x7BE4`) restricts a key set for PVR > `0x710200` or a GPU above `0x58110011`. A DD1 with a Xenon GPU skips it, as a Xenon does. Every other HV PVR compare is one of the 17489 ones.
+
+Not carried over:
+
+- **Sections 1, 2 and 2b** were removed from 17489 after it booted without them. The 17559 TLB miss handler reads SPR `0x3B2` at the same `0x1188`, so that result applies.
+- **Section 8** was never needed.
+- **Section 6.** The base 17559 set already stubs `HvpBlowFuses` (`li r3,1; blr` at `0xA560`).
+
+Checked offline: the rebuilt `khv_17559_glitch2m`, `glitch2`, `glitch` and `jtag` bins are byte-identical to the repo's; `khv_17559_dd1` (11676 bytes with section 10 and the FlagFixer change) passes `verify_dd1.py`; the plain `glitch2m` build fails it with 13 failures, as it should.
 
 ## Removed sections
 
@@ -391,4 +442,5 @@ That found the endless KD resend loop. It has been removed. One drawback for fut
 - **Copied code isn't checked.** If any trampolined routine is copied and run from another address, its relative branches break.
 - **Other 2BL parsers.** The HV parses the 2BL from flash in two more places, `sub_31C40` and `sub_2DD78`, in the shadowboot/expansion code. Neither is on the boot path. They'd probably reject "S2" too, if shadowboot or an update path ever runs them.
 - **256MB isn't handled.** The 17489 HV only checks boot flag `0x80` (1GB); it ignores `0x40` (256MB), which the DD1 HV handles.
+- **17559 hasn't reached the dashboard yet.** The first run hit the section 10 panic, the second (real fuses) reached `MfgBootLauncher.xex`. The FlagFixer change is untested.
 - **Section 9 stub vs. fallback.** If the stub misbehaves, the comment in section 9 has three branch patches that let the function run normally instead (S2 at `0x6F58`, S3 at `0x70C4` or `0x7028`).
