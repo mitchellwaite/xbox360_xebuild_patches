@@ -10,7 +10,7 @@ Usage:
 <image>             the decompressed, unpatched SE/CE image (HV at 0, kernel
                     at 0x40000)
 <HV_1838.1.bin>     the 2.0.1838.1 DD1 hypervisor; the section 3 cave (and
-                    17489 sections 1-2, if put back) is compared word for
+                    the section 2 cave, when present) is compared word for
                     word against it
 <...kpad>           the site list gen_dd1.py writes next to dd1_patch.S, or -
                     to skip the per-site checks
@@ -25,11 +25,11 @@ The patched kernel has to flag exactly the sites the stock kernel does (the
 the same rule still shows the trampolines leave no new unguarded atomics).
 Prints RESULT: PASS or the number of failures.
 
-17489: sections 1, 2, 2b and 8 were taken out of dd1_patch.S (see "Removed
-sections" in notes/DD1Support.md). Their checks stay here: with the sections
-absent, their sites and caves must be untouched; if they're put back, they're
-checked in full. Section 6 never had code in either version; the
-HvxBlowFuses checks are for the base khv_<version>.S patch.
+Sections 1, 2 and 2b were taken out of the 17489 dd1_patch.S and are in the
+17559 one (see notes/DD1Support.md). Section 8 was taken out of 17489. For
+either version, an absent section must leave its sites and caves untouched,
+and a present one is checked in full. Section 6 never had code in either
+version; the HvxBlowFuses checks are for the base khv_<version>.S patch.
 """
 import struct, sys
 
@@ -87,8 +87,10 @@ def check(cond, msg):
 has = lambda a: any(x == a for x, _ in blocks)
 untouched = lambda lo, hi: all(W(a) == O(a) for a in range(lo, hi, 4))
 
-def checks_17489():
-    # HV 1: TLB way select (removed; checked in full only if put back)
+def checks_tlb_htab(reset, mm):
+    """Sections 1, 2 and 2b. reset: the HV reset-path site (cmplwi r21,0);
+    mm: the 2b kernel sites as (image offset, stock word, patched word)."""
+    # HV 1: TLB way select
     check(O(0x1188) == 0x7CB2EAA6, 'orig 0x1188 is mfspr r5,0x3B2')
     if has(0x1188):
         check(btarget(0x1188) == 0xF000, '0x1188 -> 0xF000')
@@ -97,11 +99,11 @@ def checks_17489():
     else:
         check(untouched(0x1188, 0x118C) and untouched(0xF000, 0xF040), 'no section 1: 0x1188 and 0xF000-0xF03F untouched')
 
-    # HV 2: HTAB setup, plus the 2b kernel changes below (removed; checked in full only if put back)
-    htab = has(0x1940)
-    check(O(0x1940) == 0x28150000, 'orig 0x1940 is cmplwi r21,0')
+    # HV 2: HTAB setup
+    htab = has(reset)
+    check(O(reset) == 0x28150000, 'orig 0x%X is cmplwi r21,0' % reset)
     if htab:
-        check(btarget(0x1940) == 0xF040, '0x1940 -> 0xF040')
+        check(btarget(reset) == 0xF040, '0x%X -> 0xF040' % reset)
         exp = [u32(dd1, 0x1DA8 + 4 * i) for i in range(29)]
         got = [W(0xF040 + 4 * i) for i in range(29)]
         diff = [(i, '%08X' % e, '%08X' % g) for i, (e, g) in enumerate(zip(exp, got)) if e != g]
@@ -109,9 +111,24 @@ def checks_17489():
         check(diff == [(4, '70800040', '70850040'), (7, '70800080', '70850080'), (22, '4320FFF8', '4200FFF8')],
               'HTAB cave differs from DD1 only in the two andi. (r0 -> r5) and the bdnz hint')
         check(W(0xF040 + 29 * 4) == 0x28150000, 'HTAB cave ends with cmplwi r21,0')
-        check(btarget(0xF040 + 30 * 4) == 0x1944, 'HTAB cave returns to 0x1944')
+        check(btarget(0xF040 + 30 * 4) == reset + 4, 'HTAB cave returns to 0x%X' % (reset + 4))
     else:
-        check(untouched(0x1940, 0x1944) and untouched(0xF040, 0xF100), 'no section 2: 0x1940 and 0xF040-0xF0FF untouched')
+        check(untouched(reset, reset + 4) and untouched(0xF040, 0xF100), 'no section 2: 0x%X and 0xF040-0xF0FF untouched' % reset)
+
+    # 2b: only with section 2
+    check(all(O(a) == o for a, o, _ in mm), '2b originals')
+    if htab:
+        for a, o, n in mm:
+            check(W(a) == n, '2b 0x%X: %08X -> %08X' % (a + 0x80000000, o, n))
+    else:
+        check(all(W(a) == O(a) for a, _, _ in mm), 'no section 2: 2b sites untouched')
+
+
+def checks_17489():
+    # HV 1, 2 and kernel 2b (removed in 17489; checked in full only if put back)
+    checks_tlb_htab(0x1940, [(0xAEB6C, 0x616BFFFF, 0x616BFFBF),      # MmInitializeSystemPhase0 ori
+                             (0x1D0860, 0x0001FFFF, 0x0001FFBF),     # MmHighestPhysicalPage init
+                             (0xAE894, 0x614AFFFF, 0x614AFFBF)])     # title PFN region end
 
     # HV 3: HID1
     check(O(0x8E18) == 0x3D80FFFF, 'orig 0x8E18 is lis r12,-1')
@@ -157,22 +174,14 @@ def checks_17489():
     for lo, hi in ((0xF000, 0xF1C0), (0x1C2000, 0x1C3AC0)):
         check(not any(orig[lo:hi]), 'cave %X-%X was zero' % (lo, hi))
 
-    # 2b: only with section 2
-    check(O(0xAEB6C) == 0x616BFFFF and O(0x1D0860) == 0x0001FFFF and O(0xAE894) == 0x614AFFFF, '2b originals')
-    if htab:
-        check(W(0xAEB6C) == 0x616BFFBF, 'MmInit ori 0xFFFF -> 0xFFBF')
-        check(W(0x1D0860) == 0x0001FFBF, 'MmHighestPhysicalPage init 0x1FFFF -> 0x1FFBF')
-        check(W(0xAE894) == 0x614AFFBF, 'title PFN region end 0x1FFFF -> 0x1FFBF')
-    else:
-        check(all(W(a) == O(a) for a in (0xAEB6C, 0x1D0860, 0xAE894)), 'no section 2: 2b sites untouched')
-
 
 
 def checks_17559():
-    # HV 1/2 (17489 only, removed there): the 17559 TLB miss handler and its
-    # cave area must be untouched
-    check(O(0x1188) == 0x7CB2EAA6 and untouched(0x1188, 0x118C), '0x1188 is the stock mfspr r5,0x3B2')
-    check(untouched(0xF000, 0xF100), 'HV 0xF000-0xF0FF untouched')
+    # HV 1, 2 and kernel 2b (17559 reset site is 17489's 0x1940 moved by -0x40;
+    # this kernel never writes MmHighestPhysicalPage, so 2b is its .data value
+    # and the title PFN region end)
+    checks_tlb_htab(0x1900, [(0x170778, 0x0001FFFF, 0x0001FFBF),     # MmHighestPhysicalPage init
+                             (0x85DC8, 0x614AFFFF, 0x614AFFBF)])     # title PFN region end
 
     # HV 3: HID1
     check(O(0x9158) == 0x3D80FFFF, 'orig 0x9158 is lis r12,-1')
@@ -209,11 +218,12 @@ def checks_17559():
     check(O(0xA3F4) == 0x4BFF5E25 and W(0xA3F4) == 0x60000000, '0xA3F4 bl hv_panic -> nop')
     check(W(0xA408) == O(0xA408) == 0x4BFF5E11 and W(0xA438) == O(0xA438), '0xA408/0xA438 panics left alone')
 
-    # Manufacturing mode: sub_7310 (0x7310) is left alone; with dd1 the base
-    # FlagFixer at 0xB510 ORs HV header flags 0x2|0x8 in after clearing 0x21
+    # HV header flags: sub_7310 (0x7310, manufacturing-mode switch) is left
+    # alone; with dd1 the base FlagFixer at 0xB510 ORs in 0x2|0x8 (for
+    # sub_7310) and 0x1000 (patch slot 1: *.xexp1 / *.xttp1) after clearing 0x21
     check(untouched(0x7310, 0x73B8), 'sub_7310 (manufacturing-mode switch) untouched')
-    check([W(0xB510 + 4 * i) for i in range(6)] == [0x7D0802A6, 0xA0600006, 0x38800021, 0x7C632078, 0x6063000A, 0xB0600006],
-          'FlagFixer: lhz r3,6(0); andc 0x21; ori r3,r3,0xA; sth r3,6(0)')
+    check([W(0xB510 + 4 * i) for i in range(6)] == [0x7D0802A6, 0xA0600006, 0x38800021, 0x7C632078, 0x6063100A, 0xB0600006],
+          'FlagFixer: lhz r3,6(0); andc 0x21; ori r3,r3,0x100A; sth r3,6(0)')
 
     # 7: kernel console type (VdDetectSystemType)
     check(O(0x15EC2C) == 0x7D7F42A6, '0x8015EC2C is mfpvr r11')
@@ -221,7 +231,7 @@ def checks_17559():
     check(O(0x15EC34) == 0x556B003E and W(0x15EC34) == 0x616B0200, '0x8015EC34 clrlwi r11,r11,0 -> ori r11,r11,0x200')
 
     # caves were empty
-    for lo, hi in ((0xF100, 0xF1C0), (0x162000, 0x170000)):
+    for lo, hi in ((0xF000, 0xF1C0), (0x162000, 0x170000)):
         check(not any(orig[lo:hi]), 'cave %X-%X was zero' % (lo, hi))
 
 

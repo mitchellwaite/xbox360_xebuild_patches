@@ -11,10 +11,10 @@ The 17489 SE boots to the dashboard on a DD1 XeDK. With a real devkit hard drive
 | Boot to dashboard, `khv_vfuses_flash_dd1` | Works on hardware |
 | SDK samples from a devkit HDD | Some run (not a full test) |
 | Kernel debugger over serial | Not tried with a host attached |
-| Without sections 1, 2 and 2b (TLB way select, hardware page table) | Boots, so they were removed ([below](#removed-sections)) |
+| 17489 without sections 1, 2 and 2b (TLB way select, hardware page table) | Boots, so they were removed from 17489 ([below](#removed-sections)) |
 | `dd1_skip_kpad` | Assembles, not tested |
 | Other 17489 XDKBuild variants (`sb`, `jtag`, `jtag_flash`) with `dd1` | Not built or tested |
-| 17559 retail, `khv_17559_dd1` | With the real fuses, boots through the kernel to `MfgBootLauncher.xex` (fixed by the FlagFixer change, not yet retested) |
+| 17559 retail, `khv_17559_dd1` | With the real fuses and the FlagFixer change, boots to the dashboard. A game launch locked up until sections 1, 2 and 2b went back in; with them, basic tests pass. Fonts looked wrong without patch-slot flag `0x1000`, now set; not yet retested |
 
 To build it, use `src\KHV\17489_XDKBuild\khv_vfuses_flash_dd1.S`, which sets `vfuses` and `dd1`. Without `dd1`, the XDKBuild output is unchanged.
 
@@ -127,18 +127,21 @@ The verifier ends with `RESULT: PASS` or a failure count. The 1838.1 HV isn't in
 
 ## 17559 retail
 
-`src/KHV/17559/inc/dd1_patch.S` is the 17489 set ported to the 17559 retail HV and kernel. It's built by `src\KHV\17559\khv_17559_dd1.S`, which sets `vfuses` (as `khv_17559_glitch2m` does) and `dd1`. `khv_17559.S` includes the file only when `dd1` is set, so the other 17559 builds are unchanged. It hasn't been run on hardware. The CE would be patched offline the same way as the SE ([Boot chain](#boot-chain)); booting a retail CE from the devkit SD 12611 is fine.
+`src/KHV/17559/inc/dd1_patch.S` is the 17489 set ported to the 17559 retail HV and kernel. It's built by `src\KHV\17559\khv_17559_dd1.S`, which sets `vfuses` (as `khv_17559_glitch2m` does) and `dd1`. `khv_17559.S` includes the file only when `dd1` is set, so the other 17559 builds are unchanged. It boots to the dashboard on the DD1 XeDK, but launching a game locks up ([below](#sections-1-2-and-2b-in-17559)). The CE would be patched offline the same way as the SE ([Boot chain](#boot-chain)); booting a retail CE from the devkit SD 12611 is fine.
 
 The 17559 HV code these patches touch is the 17489 code at another address, so the reasoning above carries over. It keeps the 17489 section numbers:
 
 | Section | 17489 | 17559 |
 | - | - | - |
+| 1 | HV `0x1188` → cave `0xF000` ([removed](#removed-sections)) | Same address, cave and code |
+| 2 | HV `0x1940` → cave `0xF040` ([removed](#removed-sections)) | HV `0x1900` → cave `0xF040`: 17489's site moved by `-0x40`, same cave |
+| 2b | Kernel `0x800AEB6C`, `0x801D0860`, `0x800AE894` ([removed](#removed-sections)) | Kernel `0x80170778` (`MmHighestPhysicalPage` initial value) and `0x80085DC8` (title PFN region end) |
 | 3 | HV `0x8E18` → cave `0xF100` | HV `0x9158` → cave `0xF100`. The power transition (`0x8E00`) is 17489's moved by `0x340`, word for word apart from one `r2` offset |
 | 5 | HV `0x90E4`–`0x9160` → cave `0xF180` | HV `0x9424`–`0x94A0` → cave `0xF180`. `HvpSetPowerMode` (`0x9370`) moved by `0x340` |
 | 7 | Kernel `0x801B210C`: `twui` → `b 0x801B24DC` | Kernel `0x8015EC34`: `clrlwi r11,r11,0` → `ori r11,r11,0x200` |
 | 9 | HV `0x6DB8` stub, stores 0 | HV `0x6E68` stub (`TheBigAnnoyingHvKeyFunction`, only caller `0x76D0`), stores 1 |
 | 10 | — | HV `0xA3F4`: `bl hv_panic` → `nop` (17559 only) |
-| FlagFixer | — | `khv_17559.S` FlagFixer (`0xB510`), with `dd1`: `word_6 \|= 0xA` after the `0x21` clear (17559 only) |
+| FlagFixer | — | `khv_17559.S` FlagFixer (`0xB510`), with `dd1`: `word_6 \|= 0x100A` after the `0x21` clear (17559 only) |
 | 4 | 298 sites, cave `0x801C2000`–`0x801C3ABF` | 256 sites (A 199, B 15, C 42), cave `0x80162000`–`0x8016371B` |
 
 What's different from 17489:
@@ -161,16 +164,33 @@ What's different from 17489:
   - Status `0x80` comes from `sub_73C0`: every field in a 57-entry table (offsets at HV `0x10E48`, sizes at `0x10EC0`) must be non-zero. Right before that, `HvpKeysInitialize` fills KV `+0xF0` with an HMAC keyed by HV `0x18`, so a KV without that key (like the donor KV here) still passes. Checked offline against this KV: nothing else is empty, and its region (`0x00FF`) doesn't trigger the retail-HV KV wipe at `0x7868`.
   - On the DD1 chain `word_6` is 0. SD 12611 ORs in its own header flags (`0`), and adds patch-slot bits (`0x1000`/`0x2000`/`0x4000`/`0x8000`) only for a valid update slot. FlagFixer then clears `0x21`. A retail CB/CD chain leaves bits 1 and 3 set; the base set's RGH1 FlagFixer writes `0xD01E`.
 
-  With `dd1` set, the FlagFixer in `khv_17559.S` now ORs `0xA` into `word_6` right after clearing `0x21`. `sub_7310` itself is unpatched. The kernel also gets `word_6` in `r3` at entry. 17489's copy of `sub_7310` (`0x7260`, called at `0x73C8`) is the same, so 17489 probably set bit 8 too and the devkit XAM went to the dashboard anyway; that wasn't checked.
+  With `dd1` set, the FlagFixer in `khv_17559.S` now ORs `0xA` into `word_6` right after clearing `0x21` (`0x100A` with the patch-slot flag below). With that, 17559 boots to the dashboard. `sub_7310` itself is unpatched. The kernel also gets `word_6` in `r3` at entry. 17489's copy of `sub_7310` (`0x7260`, called at `0x73C8`) is the same, so 17489 probably set bit 8 too and the devkit XAM went to the dashboard anyway; that wasn't checked.
+- **Patch-slot flag, fonts.** With the console otherwise working, the dashboard fonts looked slightly wrong. On a retail console 17559 always runs from patch slot 1 (CF/CG on top of the 1888 base), and the flash filesystem has the 1888-era `.xtt` fonts plus `.xttp1` deltas, and `.xexp1` deltas for a few XEX files (`aac`, `nomni`, `nomnifwk`, `nomnifwm`, `ximedic`). The patch-slot flags in `word_6` pick which deltas apply: `0x1000` for slot 1 (`p1`), `0x2000` for slot 2 (`p2`). The base set's RGH1 FlagFixer writes `0xD01E` (slot 1) or `0xE01E` (slot 2). SD 12611 on the DD1 chain sets neither, since nothing booted from a slot. The kernel copies `word_6` into `XboxHardwareInfo+0xE`, and the readers of `0x1000`/`0x2000` are:
+  - Kernel `Phase1Initialization` (`0x800611F4`): registers `XexpFlashPatch1Descriptor` (`\Device\Flash` + `p1`) or `XexpFlashPatch2Descriptor`, which `XexpSelectPatch` uses for every XEX loaded from flash.
+  - XAM `XamGetLanguageTypefacePatch` (`0x81699190`): returns `file://media:/XenonCLatin.xttp1` (or `JKLatin`/`SCLatin`, or the `p2` names), or NULL with neither flag set, so `XamSetUILanguage` loads the font unpatched.
+  - XAM `CPatchRegistration::Register` (`0x8168E1E0`): the same `\Device\Flash` descriptor for the XAM driver loader.
+  - Kernel `HalpFlagsInitialization` (`0x8015C070`): with `0x1000` it reads a 16-byte header at flash header `+0x64` + `+0x70` (the second slot) and, if it has magic `0x0949` and the kernel version, ORs one flag bit into `XboxHardwareInfo`. In the dd1build image that's `0xC4000`, the virtual fuses (`C0FF…`), so nothing happens.
+  - HV `HvpKeysSaveSystemUpdate` (`0x5BAC`, `0x5DE8`): only when a system update is being saved. The slot check there only runs with flag `0x1` set.
+  - HV `HvpKeysSetKey` (`0x7C14`): needs `0x3000` non-zero only on the PVR/GPU branch a DD1 skips.
+
+  So the DD1 FlagFixer also sets `0x1000`, as a retail chain booted from slot 1 does: `ori 0x100A`. The rest of XAM only reads `0x400` (recovery/MfgBoot) from these flags.
 - **One more PVR compare.** `HvpKeysSetKey` (`0x7BE4`) restricts a key set for PVR > `0x710200` or a GPU above `0x58110011`. A DD1 with a Xenon GPU skips it, as a Xenon does. Every other HV PVR compare is one of the 17489 ones.
+
+
+### Sections 1, 2 and 2b in 17559
+
+With the dashboard up, launching a game locked the console up (2026-11-29). Sections 1, 2 and 2b, which 17489 dropped, are back in the 17559 set for that. They're the only DD1 HV behaviour the set had left out, and a game leans on TLB replacement much harder than the dashboard does: far more memory, large pages, and all six threads busy. The DD1 HV never reads TLB_Index_Hint at all, which looks like a workaround for a DD1 bug. With them back in, basic tests pass and the lockup hasn't come back (2026-11-29). Which of the three matters wasn't narrowed down.
+
+- **Section 1.** The 17559 TLB miss handler is 17489's word for word from `0x116C` to `0x11B0`, at the same address, so the site (`0x1188`), the cave (`0xF000`) and the return (`0x118C`) are unchanged. The code after `0x11C4` moves by `0x3C`, but the patch doesn't touch it.
+- **Section 2.** The reset path is 17489's moved by `-0x40`, so the site is `0x1900` (`cmplwi r21, 0`, right after the HID `0x399` setup at `0x18F8`). The cave is the same. After the site, 17559 differs from 17489. `r3` and `r4` are written again before use (`0x1938`, `0x1924`), and `r5` is next read after `li r5, 0` at `0x195C`. Thread 0's init call in between (`0x1958`: `sub_364` → `sub_200A8`, then `sub_3100`) doesn't read `r5`. There's no shadowboot path setting LPCR bit 53 again, as 17489 has. The other LPCR writes (`0x218`, `0x398`, `0x18BC`) only change bit 62. Nothing in the HV uses the top 256KB: its `0x1FFBFFFF` and `0x1FFFFFFF` constants are range checks (`HvpPhysicalToReal` and similar).
+- **2b.** The retail kernel never writes `MmHighestPhysicalPage`. It keeps the `.data` initial value (`0x80170778`), which only `MiQueryStatistics` and `DumpWriteDump` read. The allocator bound is the title PFN region. As in 17489, `MiInitializePfnDatabase` sets `MmTitlePfnRegion` (`0x80170780`) to pages `0x2000`–`0x1FFFF` with a hard-coded `ori 0xFFFF` (`0x80085DC8`) and then reclaims it. So 2b here is that `ori`, plus the `.data` value to match the DD1 kernel. The system region is pages `0`–`0x1FFF`. The other hard-coded `0x1FFFF` values (`MmLockUnlockBufferPages`, `MiDoubleMapPage`, `MiUnmapPages`) are below-512MB range checks.
 
 Not carried over:
 
-- **Sections 1, 2 and 2b** were removed from 17489 after it booted without them. The 17559 TLB miss handler reads SPR `0x3B2` at the same `0x1188`, so that result applies.
 - **Section 8** was never needed.
 - **Section 6.** The base 17559 set already stubs `HvpBlowFuses` (`li r3,1; blr` at `0xA560`).
 
-Checked offline: the rebuilt `khv_17559_glitch2m`, `glitch2`, `glitch` and `jtag` bins are byte-identical to the repo's; `khv_17559_dd1` (11676 bytes with section 10 and the FlagFixer change) passes `verify_dd1.py`; the plain `glitch2m` build fails it with 13 failures, as it should.
+Checked offline: the rebuilt `khv_17559_glitch2m`, `glitch2`, `glitch` and `jtag` bins are byte-identical to the repo's; `khv_17559_dd1` (11884 bytes, with sections 1, 2 and 2b back) passes `verify_dd1.py`; the plain `glitch2m` build fails it with 15 failures, as it should.
 
 ## Removed sections
 
@@ -178,7 +198,7 @@ These were in `dd1_patch.S` at some point and were taken out once they turned ou
 
 ### 1, 2 and 2b: TLB way select and hardware page table
 
-Sections 1, 2 and 2b copied two more things the 1838 DD1 HV does that the DD2 HV doesn't. They were in the first build that booted to the dashboard. On 2026-11-29 the console also booted with all three left out, so they were taken out of `dd1_patch.S`.
+Sections 1, 2 and 2b copied two more things the 1838 DD1 HV does that the DD2 HV doesn't. They were in the first build that booted to the dashboard. On 2026-11-29 the console also booted with all three left out, so they were taken out of the 17489 `dd1_patch.S`. The 17559 set has them again, after a game launch locked up there ([above](#sections-1-2-and-2b-in-17559)).
 
 | Section | Where | What it did |
 | - | - | - |
@@ -195,7 +215,7 @@ Why the DD1 HV avoids both isn't known. If a DD1 shows random hangs, machine che
 
 2b's title-PFN change (`0x800AE894`) never had a hardware failure behind it either. It went in after a run that died with `0xFF` after `0x64`, but that run had the POST-masking trace build on ([below](#dd1_kdtrace)), so the `0xFF` was most likely the section 9 panic.
 
-To put them back, paste this into `HEAD` in `gen_dd1.py` just before the section 3 header, then regenerate and rebuild. Keep section 2 and 2b together. Without the table, 2b only hides 256KB of RAM, but the table without 2b lets the kernel write into memory the hardware walks. `verify_dd1.py` still checks these sections in full when they're present, including the section 1 and 2 caves against the 1838.1 DD1 HV. Pasted back, this block rebuilds the earlier 12392-byte image byte for byte.
+To put them back into 17489, paste this into `dd1_tools/head_17489.S` just before the section 3 header, then regenerate and rebuild. Keep section 2 and 2b together. Without the table, 2b only hides 256KB of RAM, but the table without 2b lets the kernel write into memory the hardware walks. `verify_dd1.py` still checks these sections in full when they're present, including the section 1 and 2 caves against the 1838.1 DD1 HV. Pasted back, this block rebuilds the earlier 12392-byte image byte for byte.
 
 ```asm
 .set SPR_SDR1,  25
@@ -437,10 +457,11 @@ That found the endless KD resend loop. It has been removed. One drawback for fut
 
 ## Open items
 
-- **XAM, xbdm and titles have no DD1 padding.** Only the kernel gets the gap after `mtmsrd`. It boots and runs samples, but the erratum risk in that code hasn't been looked at.
+- **XAM, xbdm and titles have no DD1 padding.** Only the kernel gets the gap after `mtmsrd`. It boots and runs samples, but the erratum risk in that code hasn't been looked at. If sections 1 and 2 don't fix the 17559 game hang, this is the next thing to check, starting with the game's own code.
 - **`lwarx` in the cave.** In kind A trampolines the `lwarx` runs from the cave, so a fault on it would report a cave address with no function table entry. Kernel data isn't paged, so this shouldn't come up.
 - **Copied code isn't checked.** If any trampolined routine is copied and run from another address, its relative branches break.
 - **Other 2BL parsers.** The HV parses the 2BL from flash in two more places, `sub_31C40` and `sub_2DD78`, in the shadowboot/expansion code. Neither is on the boot path. They'd probably reject "S2" too, if shadowboot or an update path ever runs them.
 - **256MB isn't handled.** The 17489 HV only checks boot flag `0x80` (1GB); it ignores `0x40` (256MB), which the DD1 HV handles.
-- **17559 hasn't reached the dashboard yet.** The first run hit the section 10 panic, the second (real fuses) reached `MfgBootLauncher.xex`. The FlagFixer change is untested.
+- **17559 game-launch lockup.** It went away with sections 1, 2 and 2b back in, but only basic tests have been run. If it comes back, reading POST during the hang shows whether the HV panicked (`0xFF`), which would point to another retail-HV check like section 10 instead of the TLB.
+- **17559 fonts.** The patch-slot flag `0x1000` is set for the `.xttp1` font patches but hasn't been tested. The `.xexp1` patches it also turns on are new on this chain as well.
 - **Section 9 stub vs. fallback.** If the stub misbehaves, the comment in section 9 has three branch patches that let the function run normally instead (S2 at `0x6F58`, S3 at `0x70C4` or `0x7028`).

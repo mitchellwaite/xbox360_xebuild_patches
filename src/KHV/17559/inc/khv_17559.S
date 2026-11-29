@@ -265,11 +265,14 @@ MAKEPATCH 0x0000B510
 	andc %r3, %r3, %r4
 .ifdef dd1
 	# DD1 (notes/DD1Support.md): set the flags a retail CB/CD chain leaves
-	# in the HV header (0x2 and 0x8). The DD1 chain's SD 12611 adds none,
-	# and without them the key-status check after the KV load (0x7310)
-	# switches the console to manufacturing mode, so XAM boots
-	# MfgBootLauncher.xex instead of the dashboard.
-	ori %r3, %r3, 0xA
+	# in the HV header. The DD1 chain's SD 12611 adds none.
+	#   0x2, 0x8: without them the key-status check after the KV load
+	#     (0x7310) switches the console to manufacturing mode, so XAM boots
+	#     MfgBootLauncher.xex instead of the dashboard.
+	#   0x1000: booted from patch slot 1, as 17559 always is on a retail
+	#     console. The kernel then applies the flash *.xexp1 patches and
+	#     XAM the *.xttp1 font patches; without it the fonts load unpatched.
+	ori %r3, %r3, 0x100A
 .endif
 	sth %r3, 6(0)
 .endif
