@@ -23,6 +23,7 @@ call:buildPatchSection src\KHV\17489_XDKBuild khv_vfuses_sb
 call:buildPatchSection src\KHV\17489_XDKBuild khv_vfuses_flash
 call:buildPatchSection src\KHV\17489_XDKBuild khv_vfuses_jtag
 call:buildPatchSection src\KHV\17489_XDKBuild khv_vfuses_jtag_flash
+call:buildPatchSection src\KHV\17489_XDKBuild khv_vfuses_flash_dd1
 
 call:buildPatchSection src\KHV\15574_XDKBuild khv_vfuses_flash
 call:buildPatchSection src\KHV\15574_XDKBuild khv_vfuses_sb
