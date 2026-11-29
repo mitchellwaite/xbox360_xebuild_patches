@@ -92,6 +92,7 @@ call:buildPatchSection src\4BL\12611 sd_vfuses_sb
 call:buildPatchSection src\4BL\12611 sd_shadowboot
 
 call:buildPatchSection src\4BL\9452 cd_9452_vfuses
+call:buildPatchSection src\4BL\9452 cd_9452_vfuses_xedk
 call:buildPatchSection src\4BL\9452 cd_9452_glitch2
 call:buildPatchSection src\4BL\9452 cd_9452_glitch2_rgl
 
@@ -158,6 +159,7 @@ echo Done!
 echo Building 1BL patch files...
 
 call:buildPatchSection src\1BL\1411 ca_1411_freeboot
+call:buildPatchSection src\1BL\1640 prebl_1640_sb
 
 if %buildFailed% neq 0 (
     echo.
@@ -411,6 +413,9 @@ copy /b src\2BL\7378\cbb_7378_vfuses.bin + src\4BL\9452\cd_9452_vfuses.bin + src
 REM *** Xenon and Zephyr EXT_CLK uses the 5772 CB_B, same as falcon, so the patch sets are the same
 copy output\17559\patches_g2mfalcon.bin output\17559\patches_g2mxenon.bin
 copy output\17559\patches_g2mfalcon.bin output\17559\patches_g2mzephyr.bin
+
+REM *** XeDK lays everything out a bit differently because of the pre_bl blob
+copy /b src\2BL\5772\cbb_5772_vfuses.bin + src\4BL\9452\cd_9452_vfuses_xedk.bin + src\KHV\17559\khv_17559_dd1.bin output\17559\patches_g2mxedk.bin
 
 REM *** glitch2m slim
 REM *** TODO verify: the default patch set shipped with XeBuild uses the same CB_B patch for glitch2 and glitch2m WB corona. Need to verify this actually works

@@ -15,6 +15,7 @@ The 17489 SE boots to the dashboard on a DD1 XeDK. With a real devkit hard drive
 | `dd1_skip_kpad` | Assembles, not tested |
 | Other 17489 XDKBuild variants (`sb`, `jtag`, `jtag_flash`) with `dd1` | Not built or tested |
 | 17559 retail, `khv_17559_dd1` | Fully working in basic tests, with the real fuses, sections 1, 2 and 2b, and the FlagFixer flags (`0x100A`). Games launch and the fonts are right |
+| Stock DD2 1838 chain through the patched blob, `prebl_1640_sb` | Checked offline, not tried on hardware ([below](#stock-dd2-1838-chain)) |
 
 To build it, use `src\KHV\17489_XDKBuild\khv_vfuses_flash_dd1.S`, which sets `vfuses` and `dd1`. Without `dd1`, the XDKBuild output is unchanged.
 
@@ -205,6 +206,43 @@ Not carried over:
 - **Section 6.** The base 17559 set already stubs `HvpBlowFuses` (`li r3,1; blr` at `0xA560`).
 
 Checked offline: the rebuilt `khv_17559_glitch2m`, `glitch2`, `glitch` and `jtag` bins are byte-identical to the repo's; `khv_17559_dd1` (11884 bytes, with sections 1, 2 and 2b back) passes `verify_dd1.py`; the plain `glitch2m` build fails it with 15 failures, as it should.
+
+## Stock DD2 1838 chain
+
+`src/1BL/1640/prebl_1640_sb.S` patches the NAND boot blob (dd1build's `pre_bl.bin`) so it can also start a DD2 2BL. The goal is to try the unmodified 1838 DD2 chain (SB 1835, SC, SD, SE from "1838 NAND Fixed SMC (Final Xenon XDK)") on the DD1. Apply it with:
+
+```
+tools/patch_bl/patch_bl.py pre_bl.bin src/1BL/1640/prebl_1640_sb.bin pre_bl_sb.bin
+```
+
+`patch_bl.py` writes the blob's new length (`0x11C0`, was `0xFC0`) at `+0xC`, which is what the blob's copy loop reads. The blob still fits in front of the SMC at `0x4000`, so the `1838prebl` layout doesn't move. dd1build's `fixup_pre_bl` rewrites the key and hash for whatever stage is `s2.bin`, as before.
+
+Two things stopped the stock blob from loading an SB:
+
+- **The magic check.** At `0x26C`–`0x274` the blob wants `magic & 0x0FFF == 0x332` ("S2"), or it panics `0x96`. The SB is `0x5342`. The patch accepts both. The SB's size (`0x3FD0`) and entry (`0x3B0`) already pass the other checks.
+- **The handover.** The blob jumps to the stage in real mode (`bctr` at `0x1C0`) with `r2` = the SRAM base, `r3` = the next stage's offset and `r26` = the stage's flash address. The DD1 S2 does the rest of the retail 1BL's setup itself, at S2 `0x3B0`–`0x4B8`; the SB doesn't. Its first test is `mr. r2, r26` (SB `0x3EC`), and a nonzero `r26` takes its re-entry path, with `r2` pointing at flash.
+
+For an SB, the patch replaces the jump at `0x3CC` with a handover that does what the Xenon 1BL does before jumping to its CB (`0x3030`–`0x30A8`, `0x32C4`–`0x340C`):
+
+- `r27`–`r30` = stage `[0x20:0x40]`, `r31` = the next stage's flash offset, `r0`–`r26` and `ctr` zero.
+- Stage `[0x20:0x140]` is zeroed, and so is SRAM from the stage's end to `0x20000`. That range includes the blob's own SRAM copy, so this part runs from the blob's flash copy (flash base + `0x80`). The blob starts out running from flash too, at `0x80`–`0xC0`.
+- L2CR bits 16–19 = 8, LPCR bit 53, SLB entry 0, a TLB flush, and the TLB entry that maps VA `0x02000000` to SRAM `0x10000`. This is the DD1 S2's copy word for word.
+- `rfid` to VA `0x02000000` + entry with `MSR[IR]` set. `lr` is set to the same address, as the 1BL's `blr` leaves it.
+- The stage's header flags are put back from the flash header. The blob ORs `0x2000` into them at `0x3AC`, but no 1BL touches them, and the SB copies its flags into the SC's header.
+
+An S2 still takes the blob's own jump, so the same patched blob boots the DD1 chain as before. It also writes a new POST code, `0x1F`, just before the handover. The SB's first is `0x20`.
+
+Checked offline (2026-11-29):
+
+- The copied code matches the originals byte for byte: the CPU setup against DD1 S2 `0x3E4`–`0x487`, and the register zeroing, both zero loops and the TLB entry against the Xenon 1BL. The DD1 S2's entry code doesn't read the `r11` and `cr6` that the new S2 path changes.
+- A `1838prebl` image with the stock DD2 chain passes a Python re-run of the blob's checks: header, flash range, SHA-1 and the SB decrypt. The stages chain with the same keys dd1build already uses (SC from zero, SD from SC, SE from SD). SC, SD and SE in the image are byte-identical to the stock encrypted stages. The SB decrypts to the stock SB, but its ciphertext differs: dd1build encrypts it with a key derived from zero, and the stock one was encrypted with the retail 1BL key.
+- With `files/`, the patched blob changes the DD1 image only at flash `0x8E`–`0x1233`.
+
+Not tried on hardware. Things that may stop it after the handover:
+
+- **SB fuse checks** (POST `0x21`, panics `0x9B`–`0xA4`). These read the CPU's hardware fuses. Line 2 has to be 0 when line 1 is fully set (`0xA0`), and line 0's "secure" bit has to match SoC `0x61000` (`0x9C`).
+- **SC's SMC handshake.** The SC writes 1 to `EA001080` and waits on `EA001094`. If the SMC doesn't answer, it hangs at POST `0x2E`.
+- **The DD2 HV and kernel.** They lack the DD1 HV's SDR1/HTAB setup (DD1 HV `0x1DA8`–`0x1E18`) and its HID1 bit 25 clear (`0x580C`), and the DD2 kernel has fewer `mtmsrd` pads (151 `mr r8,r8` against 322). In the 17489 and 17559 sets, sections 2 and 2b, 3 and 4 cover these.
 
 ## Removed sections
 

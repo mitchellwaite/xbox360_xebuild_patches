@@ -179,8 +179,8 @@ load_xell:
 	li %r5, 0x200
 	oris %r5, %r5, 0x8000
 	sldi %r5, %r5, 0x20
-   oris %r5, %r5, xell_offset
-	ori %r5, %r5, 0 #; %r5 = 80000200_c8****** source address
+   oris %r5, %r5, xell_offset_hi
+	ori %r5, %r5, xell_offset_lo #; %r5 = 80000200_c8****** source address
 	lis %r6, -0x8000
 	sldi %r6, %r6, 0x20
 	oris %r6, %r6, 0x1c00 #; %r6 = 80000000_1c000000 dest address
@@ -494,6 +494,15 @@ MAKEPATCH 0xE30
 MAKEPATCH 0xC3C
 0:
     b 0x14
+9:
+
+#============================================================================
+# Replaces the signature verification call, force CF signature check to pass
+# Needed on DD1 and when custom CF/CG is being used
+#============================================================================
+MAKEPATCH 0x7AC
+0:
+	nop
 9:
 
 #============================================================================
