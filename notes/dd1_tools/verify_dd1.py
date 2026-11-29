@@ -25,10 +25,10 @@ The patched kernel has to flag exactly the sites the stock kernel does (the
 the same rule still shows the trampolines leave no new unguarded atomics).
 Prints RESULT: PASS or the number of failures.
 
-Sections 1, 2 and 2b were taken out of the 17489 dd1_patch.S and are in the
-17559 one (see notes/DD1Support.md). Section 8 was taken out of 17489. For
-either version, an absent section must leave its sites and caves untouched,
-and a present one is checked in full. Section 6 never had code in either
+Sections 1, 2 and 2b are in both sets (they were out of 17489 for a while;
+see notes/DD1Support.md). Section 8 was taken out of 17489. For either
+version, an absent section must leave its sites and caves untouched, and a
+present one is checked in full. Section 6 never had code in either
 version; the HvxBlowFuses checks are for the base khv_<version>.S patch.
 """
 import struct, sys
@@ -125,7 +125,7 @@ def checks_tlb_htab(reset, mm):
 
 
 def checks_17489():
-    # HV 1, 2 and kernel 2b (removed in 17489; checked in full only if put back)
+    # HV 1, 2 and kernel 2b (checked in full when present, else untouched)
     checks_tlb_htab(0x1940, [(0xAEB6C, 0x616BFFFF, 0x616BFFBF),      # MmInitializeSystemPhase0 ori
                              (0x1D0860, 0x0001FFFF, 0x0001FFBF),     # MmHighestPhysicalPage init
                              (0xAE894, 0x614AFFFF, 0x614AFFBF)])     # title PFN region end
