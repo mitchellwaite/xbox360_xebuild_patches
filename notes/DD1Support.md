@@ -11,8 +11,8 @@ The 17489 SE boots to the dashboard on a DD1 XeDK. With a real devkit hard drive
 | Boot to dashboard, `khv_vfuses_flash_dd1` | Works on hardware |
 | SDK samples from a devkit HDD | Some run (not a full test) |
 | Kernel debugger over serial | Not tried with a host attached |
+| Without sections 1, 2 and 2b (TLB way select, hardware page table) | Boots, so they were removed ([below](#removed-sections)) |
 | `dd1_skip_kpad` | Assembles, not tested |
-| `dd1_soc_like_1838` | Assembles, not tested (not needed to boot) |
 | Other 17489 XDKBuild variants (`sb`, `jtag`, `jtag_flash`) with `dd1` | Not built or tested |
 
 To build it, use `src\KHV\17489_XDKBuild\khv_vfuses_flash_dd1.S`, which sets `vfuses` and `dd1`. Without `dd1`, the XDKBuild output is unchanged.
@@ -53,27 +53,29 @@ Each fix only uncovered the next problem. POST codes are listed [below](#post-co
 
 Fixing the flash header in dd1build didn't change problem 3. The KV read in `HvxKeysInitialize` (`sub_3728`) only uses header +0x6C (KeyVaultAddr).
 
-There's one more kernel fix with no symptom behind it. On the 512MB path, `MiInitializePfnDatabase` hard-codes the end of the title PFN region as page `0x1FFFF` at `0x800AE894`, instead of using `MmHighestPhysicalPage`. That gives the 256KB HTAB the DD1 HV keeps at the top of RAM to the title allocator. Section 2b changes it to `0x1FFBF`. It went in after a run that died with `0xFF` after `0x64`. That run had the POST-masking trace build on, though ([below](#dd1_kdtrace)), and the `0xFF` was most likely problem 3. So hardware never showed a failure from this one. It's kept because the analysis says those pages must stay reserved.
+Once it booted, sections 1, 2 and 2b were left out as a test. It still booted, so they were removed ([below](#removed-sections)).
 
 ## Patch reference
 
-All in `dd1_patch.S`. HV addresses are HV offsets; kernel addresses are VAs.
+All in `dd1_patch.S`. HV addresses are HV offsets; kernel addresses are VAs. Sections 1, 2, 6 and 8 were [removed](#removed-sections), and the rest kept their numbers.
 
 | Section | Where | What |
 | - | - | - |
-| 1 | HV `0x1188` → cave `0xF000` | TLB miss: pick the way from `1 << (DEC & 3)` instead of `mfspr 0x3B2`, as the DD1 HV does |
-| 2 | HV `0x1940` → cave `0xF040` | Reset path: SDR1 = top of RAM − 256KB, thread 0 zeroes it, clear LPCR bit 53. A hardware page table that's always empty, as in DD1 HV `0x1DA8` |
-| 2b | Kernel `0x800AEB6C`, `0x801D0860` | `MmHighestPhysicalPage` `0x1FFFF` → `0x1FFBF`, as in the DD1 kernel |
-| 2b | Kernel `0x800AE894` | Title PFN region end `0x1FFFF` → `0x1FFBF` (see above) |
 | 3 | HV `0x8E18` → cave `0xF100` | Power-mode change: clear HID1 bit 25 and do a dummy load before the PRV write, as in DD1 HV `0x580C` |
 | 5 | HV `0x90E4` → cave `0xF180` | VID choice: put back the 1838 formula (full = base − offset, slow = base) |
-| 6 | — | HvxBlowFuses: the base `khv_17489.S` already returns 1 at `0xA1C8`, for everyone |
 | 7 | Kernel `0x801B210C` | Console type: PVR `0x710100` asserts there. Branch to the `0x7102/0x7103` path (`0x801B24DC`), which gives ZEPHYR |
-| 8 | HV, ten stores | Optional (`dd1_soc_like_1838`): nop the SoC writes 17489 added after 1838 |
 | 9 | HV `0x6DB8` | Stub `sub_6DB8` to `li r11,0; stw r11,0x74(0); blr` |
 | 4 | Kernel, 298 sites, cave `0x801C2000`–`0x801C3ABF` | DD1 gap after `mtmsrd` (three `mr r8,r8`) |
 
-Caves: HV `0xF000`–`0xF1BF`, kernel `0x801C2000`–`0x801C3ABF`. Kernel `.text` ends at `0x801C1770` and `.data` starts at `0x801D0000`. In the gap, `kdnetJTAG_17489.S` uses `0x801C17C0`–`0x801C1807` and `sysroot_hdd.S` uses `0x801C1850`–`0x801C187F`. RGLoader's loader sits at `0x801C1774`–`0x801C17B0`.
+One optional flag is left: `.set dd1_skip_kpad, 1` before the include in the entry file leaves out section 4.
+
+Sections 3, 5, 7 and 9 have no flag:
+
+- Without 9, the HV panics after POST `0x69` on this boot chain (seen on hardware).
+- Without 7, the console-type code asserts on this PVR whenever the board value at `0x801E6FC0` is `0x11` or higher. With KD on and no host attached, that assert waits forever.
+- 3 and 5 have no flag yet.
+
+Caves: HV `0xF100`–`0xF1BF` (`0xF000`–`0xF0FF` held sections 1 and 2 and is free now), kernel `0x801C2000`–`0x801C3ABF`. Kernel `.text` ends at `0x801C1770` and `.data` starts at `0x801D0000`. In the gap, `kdnetJTAG_17489.S` uses `0x801C17C0`–`0x801C1807` and `sysroot_hdd.S` uses `0x801C1850`–`0x801C187F`. RGLoader's loader sits at `0x801C1774`–`0x801C17B0`.
 
 ### The lwarx/stwcx check
 
@@ -102,8 +104,8 @@ Kind A runs exactly the DD1 sequence. Code that branches straight to the old `lw
 | - | - |
 | `find_kpad_sites.py` | Lists the kernel `mtmsrd` sites that need the gap: every 64-bit `mtmsrd` in `.xedata`/`.text` that isn't followed by a `bc` and isn't already padded |
 | `kpad_sites.txt` | Its output for stock 17489 (298 sites) |
-| `gen_dd1.py` | Writes `dd1_patch.S`. Sections 1–3 and 5–9 are fixed text in the script (`HEAD`), and section 4 is generated from the site list. It also writes `<out>.kpad`, which lists each site's kind and cave address |
-| `verify_dd1.py` | Applies a built patch list to the stock image and checks every section. It follows every trampoline path word by word, then runs the kernel's lwarx/stwcx scan on the result, which must flag only the 4 stock exceptions. It compares the section 1–3 caves against the 1838.1 DD1 HV |
+| `gen_dd1.py` | Writes `dd1_patch.S`. Sections 3, 5, 7 and 9 are fixed text in the script (`HEAD`), and section 4 is generated from the site list. It also writes `<out>.kpad`, which lists each site's kind and cave address |
+| `verify_dd1.py` | Applies a built patch list to the stock image and checks every section. It follows every trampoline path word by word, then runs the kernel's lwarx/stwcx scan on the result, which must flag only the 4 stock exceptions. It compares the section 3 cave against the 1838.1 DD1 HV, and checks the removed sections too if they're put back |
 
 They all read the decompressed, unpatched SE image (HV at 0, kernel at `0x40000`). The first line of `tools/patch_bl/patch_kernel_blob.sh` writes it as `se_17489_dec.bin`. From the repo root:
 
@@ -119,6 +121,199 @@ python notes/dd1_tools/verify_dd1.py src/KHV/17489_XDKBuild/khv_vfuses_flash_dd1
 
 The verifier ends with `RESULT: PASS` or a failure count. The 1838.1 HV isn't in the repo, so pass your own dump. To change the text of any other section, edit `HEAD` in `gen_dd1.py` and regenerate. With the files as they are now, the generator reproduces `dd1_patch.S` exactly, and the current build passes.
 
+## Removed sections
+
+These were in `dd1_patch.S` at some point and were taken out once they turned out not to be needed. The other sections kept their numbers.
+
+### 1, 2 and 2b: TLB way select and hardware page table
+
+Sections 1, 2 and 2b copied two more things the 1838 DD1 HV does that the DD2 HV doesn't. They were in the first build that booted to the dashboard. On 2026-11-29 the console also booted with all three left out, so they were taken out of `dd1_patch.S`.
+
+| Section | Where | What it did |
+| - | - | - |
+| 1 | HV `0x1188` → cave `0xF000` | TLB miss handler: choose the way as `1 << (DEC & 3)` instead of reading TLB_Index_Hint (`mfspr r5, 0x3B2`), as in DD1 HV `0x1100`. The low 4 bits of r5 become the way mask in TLB_Index (`insrwi` at `0x1190`, `mtspr 0x3B3` at `0x11B8`) |
+| 2 | HV `0x1940` → cave `0xF040` | Reset path, after the HID `0x399` setup, as in DD1 HV `0x1DA8`–`0x1E18`. On even threads it points SDR1 at the top 256KB of RAM and clears LPCR bit 53, the software-TLB bit the 1BL/2BL set; thread 0 also zeroes the table. The table is never filled, so every hardware walk fails, and the miss reaches the HV's software handler as a storage fault |
+| 2b | Kernel `0x800AEB6C`, `0x801D0860`, `0x800AE894` | Keep the kernel out of that 256KB. It set `MmHighestPhysicalPage` to `0x1FFBF` instead of `0x1FFFF`, as the DD1 kernel does, and made the same change to the hard-coded end of the title PFN region in `MiInitializePfnDatabase` |
+
+What booting without them shows:
+
+- The 17489 TLB miss handler's `mfspr 0x3B2` works on DD1. If the read trapped or returned a way mask of 0, the boot would have stopped at the first TLB misses.
+- The software-TLB mode the 2BL leaves set works too.
+
+Why the DD1 HV avoids both isn't known. If a DD1 shows random hangs, machine checks or memory corruption under load that a DD2 doesn't, try putting these back first.
+
+2b's title-PFN change (`0x800AE894`) never had a hardware failure behind it either. It went in after a run that died with `0xFF` after `0x64`, but that run had the POST-masking trace build on ([below](#dd1_kdtrace)), so the `0xFF` was most likely the section 9 panic.
+
+To put them back, paste this into `HEAD` in `gen_dd1.py` just before the section 3 header, then regenerate and rebuild. Keep section 2 and 2b together. Without the table, 2b only hides 256KB of RAM, but the table without 2b lets the kernel write into memory the hardware walks. `verify_dd1.py` still checks these sections in full when they're present, including the section 1 and 2 caves against the 1838.1 DD1 HV. Pasted back, this block rebuilds the earlier 12392-byte image byte for byte.
+
+```asm
+.set SPR_SDR1,  25
+.set SPR_LPCR,  318
+
+# ============================================================================
+#  1. TLB miss handler: choose the TLB way from the decrementer
+#
+#  17489 (like 1838 DD2) picks the way from TLB_Index_Hint (SPR 0x3B2). The
+#  1838 DD1 HV never reads that SPR and uses 1 << (DEC & 3) instead (DD1 HV
+#  0x1100). r5 and r13 are scratch here; r13 is reloaded from HSPRG1 by the
+#  instruction after the patch site.
+#
+#  The low 4 bits of r5 become the way mask in TLB_Index (insrwi at 0x1190,
+#  mtspr 0x3B3 at 0x11B8). The DD1 boots with the stock mfspr, so the hint
+#  SPR works well enough there to boot.
+# ============================================================================
+.set DD1_TlbMissHint, 0x00001188    # mfspr r5, 0x3B2
+.set DD1_TlbWayCave,  0x0000F000
+
+MAKEPATCH DD1_TlbMissHint
+0:
+    MAKEBRANCH DD1_TlbWayCave
+9:
+
+MAKEPATCH DD1_TlbWayCave
+0:
+    mfdec   %r13
+    li      %r5, 1
+    clrlwi  %r13, %r13, 30
+    slw     %r5, %r5, %r13
+    MAKEBRANCH (DD1_TlbMissHint + 4)
+9:
+
+# ============================================================================
+#  2. Hardware page table instead of software TLB reload
+#
+#  The DD1 HV reset path (DD1 HV 0x1DA8-0x1E18) points SDR1 at the top
+#  256KB of RAM, has thread 0 zero that table, and clears LPCR bit 53 (the
+#  software-TLB bit the 1BL/2BL set). The table is never filled, so the
+#  hardware walk always fails and the miss arrives at the software handler
+#  as an ordinary storage fault. 17489 has the same reset code without this
+#  block, and it goes in at the same spot, after the HID 0x399 setup. r3-r5
+#  are dead here (r5 is reloaded at 0x1988), and r21 is the thread number.
+#
+#  The SDR1 write and LPCR change are done on even threads only, as in DD1.
+#  The 17489 shadowboot path sets LPCR bit 53 again before it hands off
+#  (HV 0x30048), the same as DD1 HV 0x2338.
+# ============================================================================
+.set DD1_ResetHtab, 0x00001940      # cmplwi r21, 0
+.set DD1_HtabCave,  0x0000F040
+
+MAKEPATCH DD1_ResetHtab
+0:
+    MAKEBRANCH DD1_HtabCave
+9:
+
+MAKEPATCH DD1_HtabCave
+0:
+    andi.   %r3, %r21, 1            # odd threads: nothing to do
+    bne     4f
+    lhz     %r4, 6(0)               # boot flags from the HV header
+    lis     %r3, 0x2000             # 512MB
+    andi.   %r5, %r4, 0x40          # 256MB
+    beq     1f
+    srwi    %r3, %r3, 1
+1:
+    andi.   %r5, %r4, 0x80          # 1GB
+    beq     2f
+    slwi    %r3, %r3, 1
+2:
+    addis   %r3, %r3, -4            # HTABORG = top - 256KB, HTABSIZE = 0
+    mtspr   SPR_SDR1, %r3
+    cmplwi  %r21, 0
+    bne     3f
+    mfspr   %r3, SPR_SDR1           # thread 0 zeroes the 256KB table
+    clrrwi  %r3, %r3, 16
+    li      %r4, 1
+    insrdi  %r3, %r4, 1, 0          # set bit 0: real address, no HRMOR
+    li      %r4, 0x800
+    mtctr   %r4
+5:
+    .long   0x7C201FEC              # dcbz128 0, r3 (xenon-as lacks it)
+    addi    %r3, %r3, 0x80
+    bdnz    5b                      # DD1 has 0x4320FFF8 (bdnz+); xenon-as
+                                    # rejects BO=25, so no hint here
+3:
+    mfspr   %r3, SPR_LPCR           # clear LPCR bit 53
+    li      %r4, 0
+    insrdi  %r3, %r4, 1, 53
+    isync
+    mtspr   SPR_LPCR, %r3
+    isync
+4:
+    cmplwi  %r21, 0                 # replaced instruction
+    MAKEBRANCH (DD1_ResetHtab + 4)
+9:
+
+# ----------------------------------------------------------------------------
+#  2b. Keep the kernel out of that 256KB
+#
+#  The DD1 kernel sets MmHighestPhysicalPage to 0x1FFBF/0x3FFBF where DD2
+#  uses 0x1FFFF/0x3FFFF (w1d MmInitializeSystemPhase0, plus the .data
+#  initial value). 17489 MmInitializeSystemPhase0 does the same with
+#  lis 1/3 + ori 0xFFFF and stores it at 0x801D0860.
+# ----------------------------------------------------------------------------
+KMAKEPATCH 0x800AEB6C               # ori r11, r11, 0xFFFF
+0:
+    ori     %r11, %r11, 0xFFBF
+9:
+
+KMAKEPATCH 0x801D0860               # MmHighestPhysicalPage initial value
+0:
+    .long   0x0001FFBF
+9:
+
+#  17489 also hard-codes the top of the 512MB title PFN region.
+#  MiInitializePfnDatabase sets it to pages 0x2000-0x1FFFF (lis 1 + ori 0xFFFF
+#  at 0x800AE894) instead of using MmHighestPhysicalPage, then reclaims it
+#  for the allocator. That hands the HTAB pages out right after POST 0x64.
+#  The other hard-coded 0x1FFFF values in the kernel are below-512MB range
+#  checks, not allocation bounds.
+KMAKEPATCH 0x800AE894               # ori r10, r10, 0xFFFF (title region end)
+0:
+    ori     %r10, %r10, 0xFFBF
+9:
+```
+
+### 6: HvxBlowFuses
+
+Section 6 never had any code, only a note. The 1838 DD1 HV stubs HvxBlowFuses (syscall `0x26`, HV `0x5AA0`). In 17489 it's syscall `0x22` at `0xA1C8`, and the stock code switches the CPU to VID `0x38` at ratio 4 even when no fuse bits are requested. The base `khv_17489.S` already makes `0xA1C8` return 1 straight away for every console, the same patch as the RGLoader set, so `dd1_patch.S` doesn't need its own. If that base patch is ever dropped, a DD1 build needs it back. `verify_dd1.py` checks that nothing but the base patch touches the function.
+
+### 8: SoC writes added after 1838
+
+Section 8 was never in the default build. It was an A/B option behind `dd1_soc_like_1838`, in case the HV hung early. It didn't, so this was never tried on hardware.
+
+For PVR < `0x710700`, the 17489 HV init at `0x2AC0` writes SoC registers that the 1838 HV init (DD1/DD2 `0x2B50`) never touches: `0x60430`, `0x60530`, `0x60630`, `0x60700`, `0x60840`, `0x40000`, `0x48000` and `0x30000`. The 1838 init only writes `0x43000`, `0x43110` and `0x33110`, which 17489 still writes too. The power transition (`0x8AC0`) also sets a nibble of `0x48000` before switching to slow (`0x8CD4`) and after reaching full speed (`0x8F84`). No 1838 HV, 2BL, 4BL or 1BL writes `0x48000` at all. Section 8 turned those ten stores into nops, so 17489 programs the SoC the way 1838 did.
+
+To put it back:
+
+1. Paste this into `HEAD` in `gen_dd1.py` just before the section 9 header.
+2. Regenerate.
+3. Add `.set dd1_soc_like_1838, 1` to the entry file.
+
+`verify_dd1.py` checks the ten nops when they're there. Without the flag, the build is the same as without the block.
+
+```asm
+# ============================================================================
+#  8. Optional: leave out the SoC writes 17489 added after 1838
+#
+#  For PVR < 0x710700, the 17489 HV init at 0x2AC0 writes registers that the
+#  1838 HV init (DD1/DD2 0x2B50) never touches. These are 0x60430, 0x60530,
+#  0x60630, 0x60700, 0x60840, 0x40000, 0x48000 and 0x30000. The 1838 init
+#  only writes 0x43000, 0x43110 and 0x33110, which 17489 still writes too.
+#  The power transition (0x8AC0) also sets a nibble of 0x48000 before
+#  switching to slow (0x8CD4) and after reaching full speed (0x8F84). No
+#  1838 HV, 2BL, 4BL or 1BL writes 0x48000 at all. This turns those ten
+#  stores into nops so 17489 programs the SoC the way 1838 did.
+# ============================================================================
+.ifdef dd1_soc_like_1838
+.irp addr, 0x2B24, 0x2B34, 0x2B48, 0x2BC8, 0x2BEC, 0x2C20, 0x2C54, 0x2C6C, 0x8CD4, 0x8F84
+MAKEPATCH \addr
+0:
+    nop
+9:
+.endr
+.endif  # dd1_soc_like_1838
+```
+
 ## Ruled out
 
 These were checked and found not to be the problem, so they don't need checking again:
@@ -128,7 +323,7 @@ These were checked and found not to be the problem, so they don't need checking 
 - **Timebase.** It runs under the 17489 HV. The trace build showed the `KdpPortPollByte` wait advancing.
 - **The `mr r31,r31` spin-loop hint.** The 1838 DD1 kernel and HV use the same stall loop.
 - **`HvxFlushDcacheRange(0xC8000000, …)` from `MmDbgTranslatePhysicalAddress64`.** The HV clamps the range to `[0x40000, top of RAM)`, so it's a no-op.
-- **Other `mfspr 0x3B2` TLB paths.** There are none apart from section 1's site. The only other TLB writes are in the shadowboot code (`0x30098`), which matches DD1.
+- **Other `mfspr 0x3B2` TLB paths.** There are none apart from the TLB miss handler at `0x1188`. The only other TLB writes are in the shadowboot code (`0x30098`), which matches DD1.
 - **DABR get/set syscalls** (KD saves DABR). These are the same as the DD1 HV except DABRX: 3 is written before DABR, versus 2 written after. With DABR = 0 nothing matches either way.
 - **Program interrupt delivery.** The vectors are the same apart from one branch offset, neither HV uses HSRR0/1, and each has one `hrfid`.
 - **`KdpFreezeExecution`.** Only processor 0 is active in phase 0.

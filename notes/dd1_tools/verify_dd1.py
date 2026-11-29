@@ -7,18 +7,25 @@ Usage:
                     src/KHV/17489_XDKBuild/khv_vfuses_flash_dd1.bin
 <se_17489_dec.bin>  the decompressed, unpatched SE image (HV at 0, kernel at
                     0x40000)
-<HV_1838.1.bin>     the 2.0.1838.1 DD1 hypervisor; sections 1-3 are compared
-                    word for word against it
+<HV_1838.1.bin>     the 2.0.1838.1 DD1 hypervisor; the section 3 cave (and
+                    sections 1-2, if put back) is compared word for word
+                    against it
 <...kpad>           the site list gen_dd1.py writes next to dd1_patch.S, or -
                     to skip the per-site checks
 [write]             any fifth argument also writes <se_17489_dec.bin>.dd1test,
                     the image with the patches applied
 
-It applies every block (and fails on overlaps), checks each section, follows
-every section 4 trampoline path word by word, and then runs the debug
+It applies every block (and fails on overlaps) and checks each section. It
+follows every section 4 trampoline path word by word, and then runs the debug
 kernel's lwarx/stwcx scan (XexpScanImageCodeSection) over the patched .text.
 The patched kernel has to flag exactly the 4 sites the stock kernel exempts.
 Prints RESULT: PASS or the number of failures.
+
+Sections 1, 2, 2b and 8 were taken out of dd1_patch.S (see "Removed
+sections" in notes/DD1Support.md). Their checks stay here: with the sections
+absent, their sites and caves must be untouched; if they're put back, they're
+checked in full. Section 6 never had code; the HvxBlowFuses check below is for
+the base khv_17489.S patch.
 """
 import struct, sys
 
@@ -71,23 +78,33 @@ def check(cond, msg):
         print('FAIL', msg)
 
 
-# HV 1: TLB way select
-check(O(0x1188) == 0x7CB2EAA6, 'orig 0x1188 is mfspr r5,0x3B2')
-check(btarget(0x1188) == 0xF000, '0x1188 -> 0xF000')
-check([W(0xF000 + 4 * i) for i in range(4)] == [0x7DB602A6, 0x38A00001, 0x55AD07BE, 0x7CA56830], 'TLB cave == DD1 0x1100 words')
-check(btarget(0xF010) == 0x118C, 'TLB cave returns to 0x118C')
+has = lambda a: any(x == a for x, _ in blocks)
+untouched = lambda lo, hi: all(W(a) == O(a) for a in range(lo, hi, 4))
 
-# HV 2: HTAB setup
+# HV 1: TLB way select (removed; checked in full only if put back)
+check(O(0x1188) == 0x7CB2EAA6, 'orig 0x1188 is mfspr r5,0x3B2')
+if has(0x1188):
+    check(btarget(0x1188) == 0xF000, '0x1188 -> 0xF000')
+    check([W(0xF000 + 4 * i) for i in range(4)] == [0x7DB602A6, 0x38A00001, 0x55AD07BE, 0x7CA56830], 'TLB cave == DD1 0x1100 words')
+    check(btarget(0xF010) == 0x118C, 'TLB cave returns to 0x118C')
+else:
+    check(untouched(0x1188, 0x118C) and untouched(0xF000, 0xF040), 'no section 1: 0x1188 and 0xF000-0xF03F untouched')
+
+# HV 2: HTAB setup, plus the 2b kernel changes below (removed; checked in full only if put back)
+htab = has(0x1940)
 check(O(0x1940) == 0x28150000, 'orig 0x1940 is cmplwi r21,0')
-check(btarget(0x1940) == 0xF040, '0x1940 -> 0xF040')
-exp = [u32(dd1, 0x1DA8 + 4 * i) for i in range(29)]
-got = [W(0xF040 + 4 * i) for i in range(29)]
-diff = [(i, '%08X' % e, '%08X' % g) for i, (e, g) in enumerate(zip(exp, got)) if e != g]
-print('HTAB cave vs DD1 0x1DA8 differences:', diff)
-check(diff == [(4, '70800040', '70850040'), (7, '70800080', '70850080'), (22, '4320FFF8', '4200FFF8')],
-      'HTAB cave differs from DD1 only in the two andi. (r0 -> r5) and the bdnz hint')
-check(W(0xF040 + 29 * 4) == 0x28150000, 'HTAB cave ends with cmplwi r21,0')
-check(btarget(0xF040 + 30 * 4) == 0x1944, 'HTAB cave returns to 0x1944')
+if htab:
+    check(btarget(0x1940) == 0xF040, '0x1940 -> 0xF040')
+    exp = [u32(dd1, 0x1DA8 + 4 * i) for i in range(29)]
+    got = [W(0xF040 + 4 * i) for i in range(29)]
+    diff = [(i, '%08X' % e, '%08X' % g) for i, (e, g) in enumerate(zip(exp, got)) if e != g]
+    print('HTAB cave vs DD1 0x1DA8 differences:', diff)
+    check(diff == [(4, '70800040', '70850040'), (7, '70800080', '70850080'), (22, '4320FFF8', '4200FFF8')],
+          'HTAB cave differs from DD1 only in the two andi. (r0 -> r5) and the bdnz hint')
+    check(W(0xF040 + 29 * 4) == 0x28150000, 'HTAB cave ends with cmplwi r21,0')
+    check(btarget(0xF040 + 30 * 4) == 0x1944, 'HTAB cave returns to 0x1944')
+else:
+    check(untouched(0x1940, 0x1944) and untouched(0xF040, 0xF100), 'no section 2: 0x1940 and 0xF040-0xF0FF untouched')
 
 # HV 3: HID1
 check(O(0x8E18) == 0x3D80FFFF, 'orig 0x8E18 is lis r12,-1')
@@ -108,7 +125,7 @@ check(W(0xF1AC) == 0x7CEAE850, 'VID cave subf r7,r10,r29')
 check(btarget(0xF1B4) == 0x9160, 'VID cave returns to 0x9160')
 check(O(0x9160) == 0x2B090000, '0x9160 is cmplwi cr6,r9,0')
 
-# HV 6: BlowFuses is the base khv_17489.S patch now; dd1_patch.S must not touch it
+# HvxBlowFuses: only the base khv_17489.S patch (li r3,1; blr at 0xA1C8) may touch it
 check(all(W(a) == O(a) for a in range(0xA1C8, 0xA3F8, 4)) or
       (W(0xA1C8) == 0x38600001 and W(0xA1CC) == 0x4E800020 and all(W(a) == O(a) for a in range(0xA1D0, 0xA3F8, 4))),
       'HvpBlowFuses: untouched, or only the base li r3,1; blr at 0xA1C8')
@@ -120,23 +137,27 @@ check([W(0x6DB8 + 4 * i) for i in range(3)] == [0x39600000, 0x91600074, 0x4E8000
 # 7: kernel console type
 check(O(0x1B210C) == 0x0FE00019 and btarget(0x1B210C) == 0x1B24DC, 'kernel 0x801B210C twui -> b 0x801B24DC')
 
-# 8: optional SoC stores
+# 8: SoC stores (removed; checked in full only if put back)
 soc = [0x2B24, 0x2B34, 0x2B48, 0x2BC8, 0x2BEC, 0x2C20, 0x2C54, 0x2C6C, 0x8CD4, 0x8F84]
 if any(a == 0x2B24 for a, _ in blocks):
     for a in soc:
         check(O(a) >> 26 == 62 and W(a) == 0x60000000, 'SoC store %X -> nop' % a)
-    print('dd1_soc_like_1838 stores checked')
+    print('section 8 SoC stores checked')
 else:
-    check(all(W(a) == O(a) for a in soc), 'SoC stores untouched without the flag')
+    check(all(W(a) == O(a) for a in soc), 'no section 8: SoC stores untouched')
 
 # caves were empty
 for lo, hi in ((0xF000, 0xF1C0), (0x1C2000, 0x1C3AC0)):
     check(not any(orig[lo:hi]), 'cave %X-%X was zero' % (lo, hi))
 
-# 2b
-check(O(0xAEB6C) == 0x616BFFFF and W(0xAEB6C) == 0x616BFFBF, 'MmInit ori 0xFFFF -> 0xFFBF')
-check(O(0x1D0860) == 0x0001FFFF and W(0x1D0860) == 0x0001FFBF, 'MmHighestPhysicalPage init 0x1FFFF -> 0x1FFBF')
-check(O(0xAE894) == 0x614AFFFF and W(0xAE894) == 0x614AFFBF, 'title PFN region end 0x1FFFF -> 0x1FFBF')
+# 2b: only with section 2
+check(O(0xAEB6C) == 0x616BFFFF and O(0x1D0860) == 0x0001FFFF and O(0xAE894) == 0x614AFFFF, '2b originals')
+if htab:
+    check(W(0xAEB6C) == 0x616BFFBF, 'MmInit ori 0xFFFF -> 0xFFBF')
+    check(W(0x1D0860) == 0x0001FFBF, 'MmHighestPhysicalPage init 0x1FFFF -> 0x1FFBF')
+    check(W(0xAE894) == 0x614AFFBF, 'title PFN region end 0x1FFFF -> 0x1FFBF')
+else:
+    check(all(W(a) == O(a) for a in (0xAEB6C, 0x1D0860, 0xAE894)), 'no section 2: 2b sites untouched')
 
 # 4: kernel trampolines (sites_fn is the .kpad list from gen_dd1.py:
 #    va kind cave orig next). Each path is followed word by word, skipping
