@@ -175,16 +175,19 @@ MAKEPATCH 0xF0
 # ============================================================================
 MAKEPATCH 0x000012D8
 0:
+	# Common handler for 64KB pages
    andi.    %r4, %r4, 0xA        # PTE & (V-D-) = clear NoExecute and ReadOnly
 9:
 
 MAKEPATCH 0x000010E0
 0:
+	# Common handler for 4KB pages (first PTE access into 64KB table)
    andi.    %r4, %r4, 0xA        # PTE & (V-D-) = clear NoExecute and ReadOnly
 9:
 
 MAKEPATCH 0x000010FC
 0:
+	# Common handler for 4KB pages (second PTE access into 4KB table)
    andi.    %r4, %r4, 0xA        # PTE & (V-D-) = clear NoExecute and ReadOnly
 9:
 
