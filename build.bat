@@ -43,6 +43,9 @@ call:buildPatchSection src\KHV\17559 khv_17559_glitch
 call:buildPatchSection src\KHV\17559 khv_17559_jtag
 call:buildPatchSection src\KHV\17559 khv_17559_dd1
 call:buildPatchSection src\KHV\17559 e76reboot
+call:buildPatchSection src\KHV\17559 hddbootanim
+call:buildPatchSection src\KHV\17559 nofcrt
+call:buildPatchSection src\KHV\17559 anydrive
 
 call:buildPatchSection src\KHV\1888 khv_1888_vfuses
 call:buildPatchSection src\KHV\1888 khv_1888_vfuses_rhea_jtag
@@ -424,6 +427,11 @@ copy /b src\2BL\13121\cbb_13121_vfuses.bin + src\4BL\12905\cd_12905_vfuses.bin +
 copy /b src\2BL\13182\cbb_13182_vfuses.bin + src\4BL\12905\cd_12905_vfuses.bin + src\KHV\17559\khv_17559_glitch2m.bin output\17559\patches_g2mcorona_WB.bin
 copy /b src\2BL\13182\cbb_13182_vfuses_wb4g.bin + src\4BL\12905\cd_12905_vfuses.bin + src\KHV\17559\khv_17559_glitch2m.bin output\17559\patches_g2mcorona_WB4G.bin
 copy /b src\2BL\16128\cbb_16128_vfuses.bin + src\4BL\12905\cd_12905_vfuses.bin + src\KHV\17559\khv_17559_glitch2m.bin output\17559\patches_g2mwinchester.bin 
+
+REM *** copy addon patches to output
+copy src\KHV\17559\hddbootanim.bin output\17559\hddbootanim.bin
+copy src\KHV\17559\nofcrt.bin output\17559\nofcrt.bin
+copy src\KHV\17559\anydrive.bin output\17559\anydrive.bin
 
 echo Done!
 

@@ -113,6 +113,14 @@
 .endm
 
 #;Arg0 is destination address
+.macro KMAKEBRANCHLT DAddress 
+.if(\DAddress)
+		#;Patch structure
+ 	blt	(\DAddress-KBASE) - ((.-0b)+PatchAddr)
+.endif
+.endm
+
+#;Arg0 is destination address
 .macro KMAKEBEQ DAddress 
 .if(\DAddress)
 	#;Patch structure
