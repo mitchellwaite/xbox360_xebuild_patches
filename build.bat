@@ -45,7 +45,6 @@ call:buildPatchSection src\KHV\17559 khv_17559_dd1
 call:buildPatchSection src\KHV\17559 e76reboot
 call:buildPatchSection src\KHV\17559 hddbootanim
 call:buildPatchSection src\KHV\17559 nofcrt
-call:buildPatchSection src\KHV\17559 anydrive
 
 call:buildPatchSection src\KHV\1888 khv_1888_vfuses
 call:buildPatchSection src\KHV\1888 khv_1888_vfuses_rhea_jtag
