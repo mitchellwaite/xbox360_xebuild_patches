@@ -26,7 +26,8 @@ the same rule still shows the trampolines leave no new unguarded atomics).
 Prints RESULT: PASS or the number of failures.
 
 Sections 1, 2 and 2b are in both sets (they were out of 17489 for a while;
-see notes/DD1Support.md). Section 8 was taken out of 17489. For either
+see notes/DD1Support.md). Section 8 was taken out of 17489. 17559 has no
+section 9: the base khv_17559.S nops the call to that function. For either
 version, an absent section must leave its sites and caves untouched, and a
 present one is checked in full. Section 6 never had code in either
 version; the HvxBlowFuses checks are for the base khv_<version>.S patch.
@@ -207,10 +208,11 @@ def checks_17559():
           (W(0xA560) == 0x38600001 and W(0xA564) == 0x4E800020 and all(W(a) == O(a) for a in range(0xA568, 0xA7CC, 4))),
           'HvpBlowFuses: untouched, or only the base li r3,1; blr at 0xA560')
 
-    # 9: 2BL re-check in HvxKeysInitialize skipped (only caller 0x76D0)
+    # no section 9: the base khv_17559.S nops the only call to the 2BL re-check
     x = O(0x76D0)
     check(x >> 26 == 18 and (x & 3) == 1 and 0x76D0 + ((x & 0x03FFFFFC) - ((x & 0x02000000) << 1)) == 0x6E68, '0x76D0 is bl 0x6E68')
-    check([W(0x6E68 + 4 * i) for i in range(3)] == [0x39600001, 0x91600074, 0x4E800020], '0x6E68 -> li r11,1; stw r11,0x74(0); blr')
+    check(W(0x76D0) == 0x60000000, '0x76D0 bl 0x6E68 -> nop (base set)')
+    check(untouched(0x6E68, 0x7310), 'no section 9: 0x6E68-0x730F untouched')
 
     # 10: retail-HV fuse-mode check in sub_A120 (mode 0/2 with header 0x30 bit 0x8000 set)
     check(O(0x30) == 0x00008000, 'HV header dword 0x30 is 0x8000 (retail)')
@@ -219,11 +221,11 @@ def checks_17559():
     check(W(0xA408) == O(0xA408) == 0x4BFF5E11 and W(0xA438) == O(0xA438), '0xA408/0xA438 panics left alone')
 
     # HV header flags: sub_7310 (0x7310, manufacturing-mode switch) is left
-    # alone; with dd1 the base FlagFixer at 0xB510 ORs in 0x2|0x8 (for
-    # sub_7310) and 0x1000 (patch slot 1: *.xexp1 / *.xttp1) after clearing 0x21
+    # alone, and the FlagFixer at 0xB510 is the base one (clear 0x21). The DD1
+    # images' DevGL chain sets 0x2, 0x8 and 0x1000 itself (commit 3fa9b98)
     check(untouched(0x7310, 0x73B8), 'sub_7310 (manufacturing-mode switch) untouched')
-    check([W(0xB510 + 4 * i) for i in range(6)] == [0x7D0802A6, 0xA0600006, 0x38800021, 0x7C632078, 0x6063100A, 0xB0600006],
-          'FlagFixer: lhz r3,6(0); andc 0x21; ori r3,r3,0x100A; sth r3,6(0)')
+    check([W(0xB510 + 4 * i) for i in range(5)] == [0x7D0802A6, 0xA0600006, 0x38800021, 0x7C632078, 0xB0600006],
+          'FlagFixer: lhz r3,6(0); andc 0x21; sth r3,6(0)')
 
     # 7: kernel console type (VdDetectSystemType)
     check(O(0x15EC2C) == 0x7D7F42A6, '0x8015EC2C is mfpvr r11')

@@ -14,7 +14,7 @@ The 17489 SE boots to the dashboard on a DD1 XeDK. With a real devkit hard drive
 | 17489 without sections 1, 2 and 2b (TLB way select, hardware page table) | Boots, but 17559 needed them to launch a game, so they're back in both sets ([below](#sections-1-2-and-2b)) |
 | `dd1_skip_kpad` | Assembles, not tested |
 | Other 17489 XDKBuild variants (`sb`, `jtag`, `jtag_flash`) with `dd1` | Not built or tested |
-| 17559 retail, `khv_17559_dd1` | Fully working in basic tests, with the real fuses, sections 1, 2 and 2b, and the FlagFixer flags (`0x100A`). Games launch and the fonts are right |
+| 17559 retail, `khv_17559_dd1` | Fully working in basic tests, with the real fuses, sections 1, 2 and 2b, and the FlagFixer flags (`0x100A`). Games launch and the fonts are right. The DD1 images now use a DevGL chain that sets those flags instead ([below](#17559-retail)) |
 | Stock DD2 1838 chain through the patched blob, `prebl_1640_sb` | Checked offline, not tried on hardware ([below](#stock-dd2-1838-chain)) |
 
 To build it, use `src\KHV\17489_XDKBuild\khv_vfuses_flash_dd1.S`, which sets `vfuses` and `dd1`. Without `dd1`, the XDKBuild output is unchanged.
@@ -154,15 +154,15 @@ The 17559 HV code these patches touch is the 17489 code at another address, so t
 | 3 | HV `0x8E18` → cave `0xF100` | HV `0x9158` → cave `0xF100`. The power transition (`0x8E00`) is 17489's moved by `0x340`, word for word apart from one `r2` offset |
 | 5 | HV `0x90E4`–`0x9160` → cave `0xF180` | HV `0x9424`–`0x94A0` → cave `0xF180`. `HvpSetPowerMode` (`0x9370`) moved by `0x340` |
 | 7 | Kernel `0x801B210C`: `twui` → `b 0x801B24DC` | Kernel `0x8015EC34`: `clrlwi r11,r11,0` → `ori r11,r11,0x200` |
-| 9 | HV `0x6DB8` stub, stores 0 | HV `0x6E68` stub (`TheBigAnnoyingHvKeyFunction`, only caller `0x76D0`), stores 1 |
+| 9 | HV `0x6DB8` stub, stores 0 | None: the base `khv_17559.S` nops the only call (`0x76D0`) to `TheBigAnnoyingHvKeyFunction` (`0x6E68`) |
 | 10 | — | HV `0xA3F4`: `bl hv_panic` → `nop` (17559 only) |
-| FlagFixer | — | `khv_17559.S` FlagFixer (`0xB510`), with `dd1`: `word_6 \|= 0x100A` after the `0x21` clear (17559 only) |
+| FlagFixer | — | None now. `khv_17559.S` FlagFixer (`0xB510`) used to do `word_6 \|= 0x100A` with `dd1`. Commit `3fa9b98` took that out, because the DevGL chain sets those flags itself |
 | 4 | 298 sites, cave `0x801C2000`–`0x801C3ABF` | 256 sites (A 199, B 15, C 42), cave `0x80162000`–`0x8016371B` |
 
 What's different from 17489:
 
 - **Section 7.** The retail `VdDetectSystemType` (`0x8015EB40`) has no asserts. PVR `0x710200` or `0x710300` goes straight to type 1, and anything else is sorted by GPU ID, which with a Xenon GPU ends at type 6, as 17489 does after its asserts. The patch replaces the no-op `clrlwi` after `mfpvr` with `ori r11,r11,0x200`, so `0x710100` reads as `0x710300` and gets type 1. The compares are exact, so other PVRs keep their result (apart from `0x710000`).
-- **Section 9.** The function is the same as 17489's `sub_6DB8`. It rejects S2 at `0x701C` and S3 at `0x7178`, both ending in `hv_panic` (`0x218`, POST `0xFF`). The base 17559 set patches its final store (`0x72F0`) to write 1 to dword `0x74`, where the 17489 set writes 0, so the stub stores 1. The HV only reads bytes `0x74` and `0x75` (the fuse/LDV check at `0x9738`), which are 0 either way. The fallback patches in the comment are at `0x7008` (S2) and `0x7174` or `0x70D8` (S3); they assemble to the encodings given there. The vfuses-only base patch at `0x71EC` is inside the stubbed function, so it never runs.
+- **Section 9.** `TheBigAnnoyingHvKeyFunction` (`0x6E68`) is the same as 17489's `sub_6DB8`. On the DD1 chain it would reject S2 at `0x701C` and S3 at `0x7178`, both ending in `hv_panic` (`0x218`, POST `0xFF`). 17559 needs no section for it: the base `khv_17559.S` nops its only call (`0x76D0` in `HvpKeysInitialize`) on every build. That nop replaces the base patches that used to sit inside the function (`0x70BC`, `0x7268`, `0x72B4`, `0x72C4`, `0x72EC`, and the vfuses `0x71EC`). Nothing used its return value. The one thing it left behind is HV dword `0x74`, and only `sub_9738` and `sub_98D8` read that. Both are reached only through `HvpBlowFuses`, which the base set stubs.
 - **Section 4.** The retail kernel has no lwarx/stwcx scan (no message string, nothing builds the `mtmsree` constant). The three trampoline kinds are the same anyway, so the cave runs the DD1 sequence exactly. The one re-encoded follower is the `b` at `0x800671A0` (kind B site `0x8006719C`), which still goes to `0x80067160`. Run over the retail kernel, the 17489-style scan flags the same 4 places before and after the patches (`0x80076018`, `0x8007601C`, `0x80078684`, `0x8007868C`).
 - **Kernel cave.** `.text` ends at `0x801616C8`. The rest of that 64KB page, up to `.data` at `0x80170000`, is zero, and no other 17559 patch uses it. That's the same position the 17489 cave has relative to its `.text`. The base set's own kernel code lives in `XeKeysConsoleSignatureVerification` (`0x8010BF40`).
 - **HV caves.** `0xF100`–`0xF1BF` is zero in 17559 too. The base set's FlagFixer and syscall 0 backdoor use `0xB510`–`0xB633`.
@@ -179,7 +179,7 @@ What's different from 17489:
   - Status `0x80` comes from `sub_73C0`: every field in a 57-entry table (offsets at HV `0x10E48`, sizes at `0x10EC0`) must be non-zero. Right before that, `HvpKeysInitialize` fills KV `+0xF0` with an HMAC keyed by HV `0x18`, so a KV without that key (like the donor KV here) still passes. Checked offline against this KV: nothing else is empty, and its region (`0x00FF`) doesn't trigger the retail-HV KV wipe at `0x7868`.
   - On the DD1 chain `word_6` is 0. SD 12611 ORs in its own header flags (`0`), and adds patch-slot bits (`0x1000`/`0x2000`/`0x4000`/`0x8000`) only for a valid update slot. FlagFixer then clears `0x21`. A retail CB/CD chain leaves bits 1 and 3 set; the base set's RGH1 FlagFixer writes `0xD01E`.
 
-  With `dd1` set, the FlagFixer in `khv_17559.S` now ORs `0xA` into `word_6` right after clearing `0x21` (`0x100A` with the patch-slot flag below). With that, 17559 boots to the dashboard. `sub_7310` itself is unpatched. The kernel also gets `word_6` in `r3` at entry. 17489's copy of `sub_7310` (`0x7260`, called at `0x73C8`) is the same, so 17489 probably set bit 8 too and the devkit XAM went to the dashboard anyway; that wasn't checked.
+  With `dd1` set, the FlagFixer in `khv_17559.S` ORed `0xA` into `word_6` right after clearing `0x21` (`0x100A` with the patch-slot flag below). With that, 17559 boots to the dashboard. Commit `3fa9b98` took the `ori` out again. The DD1 images now come from a standard DevGL chain (`patches_g2mxedk.bin` in `build.bat`) that boots from patch slot 1 and sets these flags itself, as a retail chain does. `sub_7310` itself is unpatched. The kernel also gets `word_6` in `r3` at entry. 17489's copy of `sub_7310` (`0x7260`, called at `0x73C8`) is the same, so 17489 probably set bit 8 too and the devkit XAM went to the dashboard anyway; that wasn't checked.
 - **Patch-slot flag, fonts.** With the console otherwise working, the dashboard fonts looked slightly wrong. On a retail console 17559 always runs from patch slot 1 (CF/CG on top of the 1888 base), and the flash filesystem has the 1888-era `.xtt` fonts plus `.xttp1` deltas, and `.xexp1` deltas for a few XEX files (`aac`, `nomni`, `nomnifwk`, `nomnifwm`, `ximedic`). The patch-slot flags in `word_6` pick which deltas apply: `0x1000` for slot 1 (`p1`), `0x2000` for slot 2 (`p2`). The base set's RGH1 FlagFixer writes `0xD01E` (slot 1) or `0xE01E` (slot 2). SD 12611 on the DD1 chain sets neither, since nothing booted from a slot. The kernel copies `word_6` into `XboxHardwareInfo+0xE`, and the readers of `0x1000`/`0x2000` are:
   - Kernel `Phase1Initialization` (`0x800611F4`): registers `XexpFlashPatch1Descriptor` (`\Device\Flash` + `p1`) or `XexpFlashPatch2Descriptor`, which `XexpSelectPatch` uses for every XEX loaded from flash.
   - XAM `XamGetLanguageTypefacePatch` (`0x81699190`): returns `file://media:/XenonCLatin.xttp1` (or `JKLatin`/`SCLatin`, or the `p2` names), or NULL with neither flag set, so `XamSetUILanguage` loads the font unpatched.
@@ -188,7 +188,7 @@ What's different from 17489:
   - HV `HvpKeysSaveSystemUpdate` (`0x5BAC`, `0x5DE8`): only when a system update is being saved. The slot check there only runs with flag `0x1` set.
   - HV `HvpKeysSetKey` (`0x7C14`): needs `0x3000` non-zero only on the PVR/GPU branch a DD1 skips.
 
-  So the DD1 FlagFixer also sets `0x1000`, as a retail chain booted from slot 1 does: `ori 0x100A`. The rest of XAM only reads `0x400` (recovery/MfgBoot) from these flags.
+  So the DD1 FlagFixer also set `0x1000`, as a retail chain booted from slot 1 does: `ori 0x100A`. The DevGL chain now boots from slot 1 for real and sets it itself. The rest of XAM only reads `0x400` (recovery/MfgBoot) from these flags.
 - **One more PVR compare.** `HvpKeysSetKey` (`0x7BE4`) restricts a key set for PVR > `0x710200` or a GPU above `0x58110011`. A DD1 with a Xenon GPU skips it, as a Xenon does. Every other HV PVR compare is one of the 17489 ones.
 
 
@@ -367,4 +367,4 @@ That found the endless KD resend loop. It has been removed. One drawback for fut
 - **Other 2BL parsers.** The HV parses the 2BL from flash in two more places, `sub_31C40` and `sub_2DD78`, in the shadowboot/expansion code. Neither is on the boot path. They'd probably reject "S2" too, if shadowboot or an update path ever runs them.
 - **256MB isn't handled.** The 17489 HV only checks boot flag `0x80` (1GB); it ignores `0x40` (256MB), which the DD1 HV handles.
 - **Which of sections 1, 2 and 2b is needed.** All three went back in together for the 17559 game lockup, and 17489 games haven't been tried since. If a hang comes back, reading POST during it shows whether the HV panicked (`0xFF`), which would point to a retail-HV check like section 10 instead of the TLB.
-- **Section 9 stub vs. fallback.** If the stub misbehaves, the comment in section 9 has three branch patches that let the function run normally instead (S2 at `0x6F58`, S3 at `0x70C4` or `0x7028`).
+- **Section 9 stub vs. fallback (17489).** If the stub misbehaves, the comment in section 9 has three branch patches that let the function run normally instead (S2 at `0x6F58`, S3 at `0x70C4` or `0x7028`).
