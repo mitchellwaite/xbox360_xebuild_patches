@@ -286,27 +286,42 @@ checkOpType:
 	blr													# 0xAECC
 
 hvxExecuteCode:
-	mflr    %r12											# 0xAED0
-	std     %r12, -8(%r1)									# 0xAED4
-	stdu    %r1, -0x10(%r1)								# 0xAED8
-	mtlr    %r5											# 0xAEDC
-	mtctr   %r7											# 0xAEE0
+	# Thanks to grimdoomer for sharing the source for this patch!
+	# Another bonus from the PP softmod, hopefully i don't break xbg again ;)
 
-cpyLoop:
-	lwz     %r4, 0(%r6)									# 0xAEE4
-	stw     %r4, 0(%r5)									# 0xAEE8
-	dcbst   0, %r5										# 0xAEEC
-	icbi    0, %r5										# 0xAEF0
-	sync												# 0xAEF4
-	isync												# 0xAEF8
-	addi    %r5, %r5, 4									# 0xAEFC
-	addi    %r6, %r6, 4									# 0xAF00
-	bdnz cpyLoop										# 0xAF04
-	blr													# 0xAF08
-	addi    %r1, %r1, 0x10								# 0xAF0C
-	ld      %r12, -8(%r1)									# 0xAF10
-	mtlr    %r12											# 0xAF14
-	blr													# 0xAF18
+	# The original patch for the "hvxExecuteCode" bit of the syscall 0
+	# backdoor had a bug in it such that we'd never restore the stack
+	# and link register, so running an HV blob would never return properly.
+	# Booting XeLL, this doesn't matter, so nobody really noticed.
+
+	# This patch doesn't stow anything on the stack or touch the link register,
+	# so HV blobs that return won't have any issues doing so.
+	# imo it's cleaner doing this than fixing the accidental blr in the original
+
+	# Save the shell code address for later.
+	mr		%r3, %r5
+
+	# Copy data.
+	mtctr	%r7
+
+	# Copy dest = r5, src = r6, cnt = r7
+lcopyloop:
+	lwz		%r4, 0(%r6)
+	stw		%r4, 0(%r5)
+	dcbst	%r0, %r5
+	icbi	%r0, %r5
+
+	addi	%r5, %r5, 4
+	addi	%r6, %r6, 4
+	bdnz	lcopyloop
+
+	# Sync to other processors (not really needed).
+	sync	0
+	isync
+
+	# Jump to shell code.
+	mtctr	%r3
+	bctr
 
 doMemCpy:
 	cmplwi  cr6, %r4, 5									# 0xAF1C
