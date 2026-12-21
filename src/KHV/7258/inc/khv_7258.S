@@ -354,30 +354,14 @@ MAKEPATCH 0x000094B8 # HvxSecurityGetActivated
 	blr
 9:
 
-MAKEPATCH 0x0000982C # CB sig check
-0:
-	li %r3, 1
-9:
-
-MAKEPATCH 0x00009838 # machinecheck
-0:
-	nop
-9:
-
-MAKEPATCH 0x00009874 # machinecheck
+# ============================================================================
+# Disable HvpVerifyFlashBootLoader (skips checks on the CB and console type)
+#
+# a.k.a "TheBigAnnoyingHvKeyFunction"
+# ============================================================================
+MAKEPATCH 0x00009B74
 0:
 	nop
-9:
-
-MAKEPATCH 0x00009884 # machinecheck
-0:
-	nop
-9:
-
-MAKEPATCH 0x000098AC  # machinecheck
-0:
-	nop
-	li %r11, 1
 9:
 
 # ============================================================================

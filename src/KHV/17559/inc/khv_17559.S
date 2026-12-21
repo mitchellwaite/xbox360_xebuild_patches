@@ -42,19 +42,6 @@ MAKEPATCH 0x00000C60
 # ============================================================================
 .ifdef vfuses
 
-.ifndef jtag
-# ============================================================================
-# force glitch mfg to use 0x0 cpu key for cbb as the mfg flag is removed
-#
-# Notes from cOz release: this is only set for VFUSE and GLICTH, does this
-# imply that JTAGs don't need this patch? Probably.
-# ============================================================================
-MAKEPATCH 0x000071EC
-0:
-	nop
-9:
-.endif
-
 MAKEPATCH 0x00001D10
 0:
 	bla FixFusesAddr
@@ -474,49 +461,13 @@ MAKEPATCH 0x0000813C
 9:
 
 # ============================================================================
-#  disable CBA sig validation - Replaces call to XeCryptBnQwBeSigVerify
+# Disable HvpVerifyFlashBootLoader (skips checks on CB_A, CB_B, console type)
+#
+# a.k.a "TheBigAnnoyingHvKeyFunction"
 # ============================================================================
-# 00 00 70 BC 00 00 00 01 38 60 00 01
-MAKEPATCH 0x000070BC
-0:
-	li %r3, 1
-9:
-
-# ============================================================================
-# disable CBB hash memcmp
-# ============================================================================
-# 00 00 72 68 00 00 00 01 38 60 00 00
-MAKEPATCH 0x00007268
-0:
-	li %r3, 0
-9:
-
-# ============================================================================
-# 	NOP MachineCheck on bConsoleType
-# ============================================================================
-# 00 00 72 B4 00 00 00 01 60 00 00 00
-MAKEPATCH 0x000072B4
+MAKEPATCH 0x000076D0
 0:
 	nop
-9:
-
-# ============================================================================
-#	NOP MachineCheck on bConsoleSequence    
-# ============================================================================
-# 00 00 72 C4 00 00 00 01 60 00 00 00
-MAKEPATCH 0x000072C4
-0:
-	nop
-9:
-
-# ============================================================================
-#	NOP MachineCheck on wConsoleSequenceAllow, force console to detect as retail
-# ============================================================================
-# 00 00 72 EC 00 00 00 02 60 00 00 00 39 60 00 01
-MAKEPATCH 0x000072EC
-0:
-	nop
-	li %r11, 1
 9:
 
 # ============================================================================

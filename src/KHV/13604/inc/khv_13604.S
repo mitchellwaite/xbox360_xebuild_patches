@@ -152,7 +152,7 @@ MAKEPATCH 0x00002B04 # machine check
 	nop
 9:
 
-MAKEPATCH 0x00009520 # HvxLockL2 
+MAKEPATCH 0x00009520 # HvxBlowFuses
 0:
 	li %r3, 1
 	blr
@@ -393,51 +393,15 @@ MAKEPATCH 0x00007650 #  HvxKeysRsaPrvCrypt
 	MAKEBRANCH 0x7680
 9:
 
-MAKEPATCH 0x000066C8 # CB check
-0:
-	li %r3, 1
-9:
-
-#;============================================================================
-#;   disable CBA sig validation                                               
-#;============================================================================
-MAKEPATCH 0x000066D0
-0:
-	nop 
-9:
-
-#;============================================================================
-#;   disable CBB hash memcmp                                                  
-#;============================================================================
-MAKEPATCH 0x00006884
-0:
-	li %r3, 0
-9:
-
 #============================================================================
-#   disable machine check on bConsoleType                                    
+# Disable HvpVerifyFlashBootLoader (skips checks on CB_A, CB_B, console type)
+#
+# a.k.a "TheBigAnnoyingHvKeyFunction"
 #============================================================================
-MAKEPATCH 0x000068D0 # machinecheck
+MAKEPATCH 0x00006CE8
 0:
 	nop
 9:
-
-#============================================================================
-#   disable machine check on bConsoleSequence                                
-#============================================================================
-MAKEPATCH 0x000068E0
-0:
-	nop
-9:
-
-#============================================================================
-#   disable machine check on wConsoleSequenceAllow, force console to detect as retail                          
-#============================================================================
-MAKEPATCH 0x00006904
-0:
-	nop 
-	li %r11, 1
-9:	
 
 #;============================================================================
 #; locked memcmp Run GOD Content                                              
