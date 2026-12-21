@@ -24,6 +24,7 @@ call:buildPatchSection src\KHV\17489_XDKBuild khv_vfuses_flash
 call:buildPatchSection src\KHV\17489_XDKBuild khv_vfuses_jtag
 call:buildPatchSection src\KHV\17489_XDKBuild khv_vfuses_jtag_flash
 call:buildPatchSection src\KHV\17489_XDKBuild khv_vfuses_flash_dd1
+call:buildPatchSection src\KHV\17489_XDKBuild nofcrt
 
 call:buildPatchSection src\KHV\15574_XDKBuild khv_vfuses_flash
 call:buildPatchSection src\KHV\15574_XDKBuild khv_vfuses_sb
@@ -71,10 +72,12 @@ call:buildPatchSection src\KHV\9199 khv_9199_jtag
 call:buildPatchSection src\KHV\13604 khv_13604_vfuses
 call:buildPatchSection src\KHV\13604 khv_13604_jtag
 call:buildPatchSection src\KHV\13604 nointmu
+call:buildPatchSection src\KHV\13604 nofcrt
 
 call:buildPatchSection src\KHV\15574 khv_15574_vfuses
 call:buildPatchSection src\KHV\15574 khv_15574_jtag
 call:buildPatchSection src\KHV\15574 nointmu
+call:buildPatchSection src\KHV\15574 nofcrt
 
 if %buildFailed% neq 0 (
     echo.
@@ -237,6 +240,9 @@ copy output\17489_RGLoader\patches_falcon.bin output\17489_RGLoader\patches_jasp
 
 copy /b src\1BL\1411\ca_1411_freeboot.bin + src\2BL\5771\cbb_5771_jtag_rgl.bin + src\4BL\8453\cd_8453_jtag_rgl.bin + src\KHV\17489_RGLoader\khv_vfuses_jtag_flash.bin output\17489_RGLoader\patches_jasper_flash.bin
 
+REM *** copy addon patches to output (same 17489 kernel as XDKBuild)
+copy src\KHV\17489_XDKBuild\nofcrt.bin output\17489_RGLoader\nofcrt.bin
+
 echo Done!
 
 echo 17489 XDKBuild...
@@ -273,6 +279,9 @@ copy output\17489_XDKBuild\patches_falcon.bin output\17489_XDKBuild\patches_zeph
 copy output\17489_XDKBuild\patches_falcon.bin output\17489_XDKBuild\patches_jasper.bin
 
 copy /b src\1BL\1411\ca_1411_freeboot.bin + src\2BL\5771\cbb_5771_jtag_rgl.bin + src\4BL\8453\cd_8453_jtag_rgl.bin + src\KHV\17489_XDKBuild\khv_vfuses_jtag_flash.bin output\17489_XDKBuild\patches_jasper_flash.bin
+
+REM *** copy addon patches to output
+copy src\KHV\17489_XDKBuild\nofcrt.bin output\17489_XDKBuild\nofcrt.bin
 
 echo Done!
 
@@ -430,7 +439,6 @@ copy /b src\2BL\16128\cbb_16128_vfuses.bin + src\4BL\12905\cd_12905_vfuses.bin +
 REM *** copy addon patches to output
 copy src\KHV\17559\hddbootanim.bin output\17559\hddbootanim.bin
 copy src\KHV\17559\nofcrt.bin output\17559\nofcrt.bin
-copy src\KHV\17559\anydrive.bin output\17559\anydrive.bin
 
 echo Done!
 
@@ -468,6 +476,7 @@ copy /b src\2BL\16128\cbb_16128_vfuses.bin + src\4BL\12905\cd_12905_vfuses.bin +
 
 REM *** Copy addon patches to output
 copy src\KHV\15574\nointmu.bin output\15574\nointmu.bin
+copy src\KHV\15574\nofcrt.bin output\15574\nofcrt.bin
 
 echo Done!
 
@@ -504,6 +513,7 @@ copy /b src\2BL\13182\cbb_13182_vfuses_wb4g.bin + src\4BL\12905\cd_12905_vfuses.
 
 REM *** Copy addon patches to output
 copy src\KHV\13604\nointmu.bin output\13604\nointmu.bin
+copy src\KHV\13604\nofcrt.bin output\13604\nofcrt.bin
 
 echo Done!
 
