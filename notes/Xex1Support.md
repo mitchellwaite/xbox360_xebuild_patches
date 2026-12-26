@@ -223,7 +223,7 @@ The scripts behind these notes are in `tools/xex1_tests`, and its README covers 
 - **Filtering on `LR` in `0x92000000-0x921E9000` doesn't isolate Dolphin**, because xshell loads at the same base.
 - **Reading a real XEX image:** `xex1tool -b` dumps aren't byte-identical to the loaded image, as it rewrites import thunks. Only images with no imports hash correctly from a dump, so 6 samples could be checked that way. Dolphin isn't compressed or encrypted, so its image can be read straight from the file at `SizeOfHeaders`, and its hash chain checks out that way.
 - **Compare against something that works.** Diffing registers against xshell found the display problem right away, after reading kernel code hadn't.
-- **`copy /b` doesn't fail on a missing input.** It joins the files it can find and carries on, and `build.bat`'s failure check only covers the assembler. A patch file with no KHV section builds fine, and doesn't boot. A good `patches_*.bin` has three sections, and a 16MB 17489 RGLoader file should be well over 1,268 bytes.
+- **`copy /b` doesn't fail on a missing input.** It joins the files it can find and carries on, so `build.bat` checks that every section exists before joining them. A patch file with no KHV section doesn't boot. A good `patches_*.bin` has three sections, and a 16MB 17489 RGLoader file should be well over 1,268 bytes.
 
 ## Limitations
 

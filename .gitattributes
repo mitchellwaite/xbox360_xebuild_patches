@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# cmd can't find labels reliably in LF batch files
+*.bat text eol=crlf
