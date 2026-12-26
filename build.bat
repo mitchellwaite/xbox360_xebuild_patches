@@ -652,9 +652,15 @@ copy output\1888\patches_g2mfalcon.bin output\1888\patches_g2mzephyr.bin
 REM *** Elpis is basically just a fancy Rhea GPU, so the kernel patch can be the same. Use 7378 loader to avoid Samsung + Rhea hwinit issues
 copy /b src\2BL\7378\cbb_7378_vfuses.bin + src\4BL\9452\cd_9452_vfuses.bin + src\KHV\1888\khv_1888_vfuses.bin output\1888\patches_g2mxenon_ELPIS.bin
 
-REM *** This is a test for falcon JTAGs... 1888 on JTAG doesn't really work right atm
-copy /b src\1BL\1411\ca_1411_freeboot.bin + src\2BL\5771\cbb_5771_jtag.bin + src\4BL\8453\cd_8453_jtag_1888.bin + src\KHV\1888\khv_vfuses_rhea_jtag.bin output\1888\patches_falcon.bin
-
+REM ******************************************************
+REM * JTAGs of other board types don't really care that
+REM * the boot chain we reboot in to is the same falcon
+REM * CB since hwinit is skipped
+REM ******************************************************
+copy /b src\1BL\1411\ca_1411_freeboot.bin + src\2BL\5771\cbb_5771_jtag.bin + src\4BL\8453\cd_8453_jtag_1888.bin + src\KHV\1888\khv_1888_vfuses_rhea_jtag.bin output\1888\patches_falcon.bin
+copy output\1888\patches_falcon.bin output\1888\patches_xenon.bin
+copy output\1888\patches_falcon.bin output\1888\patches_zephyr.bin
+copy output\1888\patches_falcon.bin output\1888\patches_jasper.bin
 
 REM *******************************************************
 REM * 1838 XDKBuild

@@ -220,6 +220,7 @@ MAKEPATCH 0x00000C98
 0:
 	li %r3, 0
 9:
+.endif
 
 .ifdef skip_patch_slots
 #============================================================================
@@ -240,7 +241,6 @@ MAKEPATCH 0x00000D88
 	nop
 	MAKEBRANCH 0xE10
 9:
-.endif
 
 #============================================================================
 # Disable panic 0xB7 (UPDATE_MISSING)
@@ -249,7 +249,6 @@ MAKEPATCH 0x00000E28
 0:
 	nop
 9:
-
 .endif
 
 # done with patch section
