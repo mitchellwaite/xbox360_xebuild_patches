@@ -292,39 +292,6 @@ KMAKEPATCH 0x8015EC34               # clrlwi r11, r11, 0
 9:
 
 # ============================================================================
-#  10. HV fuse parser: let the retail HV run on devkit fuses
-#
-#  sub_A120 (17489's sub_9DD0) reads the fuses at HV init, just after HV
-#  POST 0x59. It stores a mode byte at r2+0x16615 built from fuse line 1,
-#  one bit per byte (high nibble set or not): 0F0F0F0F0F0F0F0F gives mode
-#  0, 0F0F0F0F0F0F0FF0 gives mode 1. 17559 adds a check at its end
-#  (0xA3B8-0xA438) that 17489 doesn't have. HV header dword 0x30 bit 0x8000
-#  is set in this HV (0x00008000) and clear in the 17489 XDK HV
-#  (0x00046000). Mode 0 or 2 with the bit set panics at 0xA3F4, and mode 1,
-#  3 or 4 with it clear panics at 0xA408.
-#
-#  The first 17559 run used dd1build's placeholder virtual fuses (line 1 =
-#  0F0F0F0F0F0F0F0F, mode 0) and went from the 4BL's POST 0x52 straight to
-#  0xFF. The console's real fuses (line 1 = 0F0F0F0F0F0F0FF0) give mode 1,
-#  which doesn't reach this panic, so the patch only matters with
-#  devkit-pattern fuses. It drops that one panic, so the HV keeps the mode
-#  the fuses give, as the 17489 HV did. The rest of the HV handles mode 0
-#  the way it did on 17489:
-#    - sub_1B10 skips the flash 0x200 block and sets r2+0x16AAC to -1, so
-#      the minimum-version check in sub_1C50 returns early;
-#    - the KV read (sub_75B8) takes the mode 0 path 17489 already ran;
-#    - HvpKeysSaveBootLoader only does extra work for mode 1;
-#    - the 0xA438 check after this only fires for modes 1-3.
-#  Retail-pattern virtual fuses would avoid this patch, but then mode 1 hits
-#  sub_1C50's check (the fuse line 2 count at r2+0x163A0 must be >= 0x0B;
-#  line 2 here is 0), and the HV would treat the XeDK as retail.
-# ============================================================================
-MAKEPATCH 0x0000A3F4                # bl hv_panic (retail HV, mode 0/2 fuses)
-0:
-    nop
-9:
-
-# ============================================================================
 #  4. Kernel: 3-slot gap after mtmsrd
 #
 #  The DD1 kernel follows mtmsrd with three `mr r8,r8` (or `nop; nop;

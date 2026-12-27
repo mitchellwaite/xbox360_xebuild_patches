@@ -251,8 +251,13 @@ MAKEPATCH 0x0000B510
 	sth %r3, 6(0)
 .else
 	lhz %r3, 6(0)
-	li %r4, 0x21
+	li %r4, 0x21 # Remove zero paired flag (0x1) and type 2 KV enforcement flag (0x20)
 	andc %r3, %r3, %r4
+.ifdef shadowboot
+	# Set secured CPU flag (0x2), "ldv matches 2BL" flag (0x8) and booted from patch slot 1 flag (0x1000)
+	# The last one makes the kernel and XAM use .xexp1 and .xttp1 files
+	ori %r3, %r3, 0x100A
+.endif
 	sth %r3, 6(0)
 .endif
 
@@ -975,9 +980,13 @@ KMAKEPATCH 0x8010BF40
 	b 0xffffffffffffc444              # 0x80108410 - HvxKeysGetKeyProperties (not _HvxKeysGenerateRandomKey. naming by script outdated ????)
 
    #=============================================================================
-   # launch.xex path string - \Device\Flash\launch.xex
+   # launch.xex path string - \Device\Flash\launch.xex, or \SystemRoot\launch.xex when shadowbooting
    # we're at 0x8010bfd0 at this point
    #=============================================================================
+.ifdef shadowboot
+   .ascii "\\SystemRoot\\launch.xex"
+   .space 6
+.else
    .long 0x5C446576    
    .long 0x6963655C    
    .long 0x466C6173    
@@ -985,6 +994,7 @@ KMAKEPATCH 0x8010BF40
    .long 0x756E6368    
    .long 0x2E786578
    .long 0
+.endif
 
    #=============================================================================
    # Functions above will loop until this is set to zero when loading launch.xex
@@ -1044,6 +1054,48 @@ KMAKEPATCH 0x800F98E0
 #============================================================================
 .ifdef dd1
 .include "dd1_patch.S"
+.endif
+
+
+#============================================================================
+# Patches for shadowboot images
+#============================================================================
+
+.ifdef shadowboot
+# ============================================================================
+# Disable panic on devkit and testkit fuses
+# ============================================================================
+MAKEPATCH 0x0000A3F4
+0:
+	nop
+9:
+
+# ============================================================================
+# Allow devkit keyvaults (Region 0x7FFF)
+# ============================================================================
+MAKEPATCH 0x000077D4
+0:
+	nop
+9:
+
+# ============================================================================
+# Don't drop keyvaults on test and dev fused consoles
+# ============================================================================
+MAKEPATCH 0x00007744
+0:
+	b 0x34
+9:
+
+# ============================================================================
+# Always play the boot animation
+# ============================================================================
+KMAKEPATCH 0x80061740
+0:
+	li %r3, 1
+9:
+
+.include "sysroot_hdd.S"
+
 .endif
 
 # done with patch section
