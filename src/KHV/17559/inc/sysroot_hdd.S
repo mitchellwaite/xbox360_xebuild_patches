@@ -6,15 +6,22 @@
 # is missing, xam.xex fails to load and the console shows E79.
 #
 # launch.xex uses \SystemRoot, see its path in khv_17559.S
+# The system settings are optional, see settings_hdd.S
 # ============================================================================
 .set HvxPostOutput, 0x80061000
-.set AniStartBootAnimation, 0x80061730
 .set SataDiskInitialize, 0x8015DB18
-.set SataCdRomInitialize, 0x8015D678
+.set ExpPowerModeInitialize, 0x80061010
+.set HalInitializePowerLossRecovery, 0x80069BA8
+
+# the folder on the HDD
+.macro ROOT_FOLDER
+	.ascii "\\Device\\Harddisk0\\Partition1\\Filesystems\\17559"
+.endm
 
 .set RootPatch, 0x80166C40
 .set RootPatchSlash, RootPatch+8
 .set BootAnimPath, RootPatch+0x10
+.set StartHdd, 0x80166CC0
 
 # empty space after the kernel's code
 KMAKEPATCH 0x80166C40
@@ -32,7 +39,7 @@ KMAKEPATCH 0x80166C40
 	.long BootAnimPath #//ptr to string
 
 1:
-	.ascii "\\Device\\Harddisk0\\Partition1\\Filesystems\\17559"
+	ROOT_FOLDER
 2:
 	.string "\\bootanim.xex"
 	.align 2
@@ -45,17 +52,34 @@ KMAKEPATCH 0x800612D0
 	ori  %r4, %r11, RootPatch@l
 9:
 
-# Phase1Initialization: start the HDD before the boot animation
-KMAKEPATCH 0x80061298
+# Phase1Initialization: start the HDD before anything reads the settings.
+# HalInitializePowerLossRecovery reads the first one. ExpPowerModeInitialize has
+# to come before the HDD starts, as it pauses every driver that's running.
+KMAKEPATCH 0x800611EC
+0:
+	KMAKEBRANCHL ExpPowerModeInitialize
+	KMAKEBRANCH StartHdd
+9:
+
+KMAKEPATCH StartHdd
 0:
 	li %r3, 0x73
 	KMAKEBRANCHL HvxPostOutput
 	KMAKEBRANCHL SataDiskInitialize
-	KMAKEBRANCHL SataCdRomInitialize
-	li %r3, 0x72
-	KMAKEBRANCHL HvxPostOutput
-	li %r3, 0
-	KMAKEBRANCHL AniStartBootAnimation
+	KMAKEBRANCHL HalInitializePowerLossRecovery
+	KMAKEBRANCH 0x800611F4
+9:
+
+# Phase1Initialization: don't start the HDD again, here for USB charging and
+# below after the boot animation
+KMAKEPATCH 0x80061248
+0:
+	nop
+9:
+
+KMAKEPATCH 0x800612B0
+0:
+	nop
 9:
 
 # AniStartBootAnimation: use our path to bootanim.xex

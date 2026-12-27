@@ -1101,6 +1101,9 @@ KMAKEPATCH 0x80061740
 
 .ifdef sysroot_hdd
 .include "sysroot_hdd.S"
+.ifdef settings_hdd
+.include "settings_hdd.S"
+.endif
 .endif
 
 .endif

@@ -2,5 +2,6 @@
 
 .set shadowboot, 1
 .set sysroot_hdd, 1
+.set settings_hdd, 1
 
 .include "khv_17559.S"
