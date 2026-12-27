@@ -130,6 +130,8 @@ echo Building 2BL patch files...
 call:buildPatchSection src\2BL\14352 sb_vfuses
 call:buildPatchSection src\2BL\14352 sb_shadowboot
 
+call:buildPatchSection src\2BL\10375 sb_shadowboot
+
 call:buildPatchSection src\2BL\4577 cbb_4577_vfuses
 call:buildPatchSection src\2BL\5772 cbb_5772_vfuses
 call:buildPatchSection src\2BL\6752 cbb_6752_vfuses
@@ -743,7 +745,6 @@ bin\xenon-objcopy.exe %~1\%~2.bin -O binary
 set /a "buildFailed|=%errorlevel%"
 goto:eof
 
-REM *** Args: 2BL, 4BL, KHV, output
 :assemblePatchBlob
 for %%s in ("%~1" "%~2" "%~3") do (
     if not exist "%%~s" (
@@ -756,7 +757,6 @@ copy /b "%~1" + "%~2" + "%~3" "%~4"
 set /a "buildFailed|=%errorlevel%"
 goto:eof
 
-REM *** Args: 1BL, 2BL, 4BL, KHV, output
 :assembleJtagPatchBlob
 for %%s in ("%~1" "%~2" "%~3" "%~4") do (
     if not exist "%%~s" (
