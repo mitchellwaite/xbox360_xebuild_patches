@@ -48,6 +48,8 @@ call:buildPatchSection src\KHV\17559 hddbootanim
 call:buildPatchSection src\KHV\17559 nofcrt
 call:buildPatchSection src\KHV\17559 epoch_17559
 call:buildPatchSection src\KHV\17559 khv_17559_shadowboot
+call:buildPatchSection src\KHV\17559 khv_17559_shadowboot_flash
+call:buildPatchSection src\KHV\17559 khv_17559_shadowboot_flash_slot2
 
 call:buildPatchSection src\KHV\1888 khv_1888_vfuses
 call:buildPatchSection src\KHV\1888 khv_1888_vfuses_rhea_jtag
