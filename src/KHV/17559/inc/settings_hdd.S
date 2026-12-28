@@ -71,7 +71,7 @@ KMAKEPATCH OpenSettings
 
 openSettingsFile:
 	stw %r11, 0x6C(%r1)      # name
-	li %r11, 0x20            # synchronous
+	li %r11, 0x820           # synchronous, random access (always use the cache)
 	stw %r11, 0x54(%r1)
 	mr %r3, %r29
 	lis %r4, 0x8010          # read
