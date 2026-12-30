@@ -254,14 +254,8 @@ MAKEPATCH 0x0000B510
 	li %r4, 0x21 # Remove zero paired flag (0x1) and type 2 KV enforcement flag (0x20)
 	andc %r3, %r3, %r4
 .ifdef shadowboot
-	# Set secured CPU flag (0x2), "ldv matches 2BL" flag (0x8) and the flag for the patch slot we booted from
-.ifdef patch_slot2
-	# Slot 2 (0x2000) makes the kernel and XAM use .xexp2 and .xttp2 files
-	ori %r3, %r3, 0x200A
-.else
-	# Slot 1 (0x1000) makes the kernel and XAM use .xexp1 and .xttp1 files
-	ori %r3, %r3, 0x100A
-.endif
+	# Set secured CPU flag (0x2) and the "ldv matches 2BL" flag (0x8)
+	ori %r3, %r3, 0xA
 .endif
 	sth %r3, 6(0)
 .endif
