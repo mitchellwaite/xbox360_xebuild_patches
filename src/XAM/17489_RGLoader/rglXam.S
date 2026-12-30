@@ -123,11 +123,6 @@ MAKEPATCH 0x81734204
 	b 0x14
 9:
 
-MAKEPATCH 0x817342F4
-0:
-   b  0x14
-9:
-
 # ============================================================================
 #       XContent::ContentOpenPackageFile
 #       ignore hash check

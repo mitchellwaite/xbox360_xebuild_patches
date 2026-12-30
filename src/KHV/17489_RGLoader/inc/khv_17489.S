@@ -151,6 +151,8 @@ MAKEPATCH 0x00030C2C
 9:
 
 # VFuse patches for 17489/21256.18
+
+.ifdef vfuses
 #============================================================================
 #   Setup Fuse Row Pointer to point at Virtual Fuses
 #   Change Increment and Range Check of Fuse Row Pointer
@@ -248,6 +250,7 @@ MAKEPATCH 0x00030C2C
     rldicr  %r9, %r9, 3,60
     cmpwi   %cr6, %r11, 0x000c
 9:
+.endif
 
 #============================================================================
 #   Send Dot Character over Serial as Progress Indicator (ikari)
@@ -268,6 +271,7 @@ MAKEPATCH HV_FlagFixer
    andc %r3, %r3, %r4
    sth %r3, 6(0)
 
+.ifdef vfuses
    # Load the virtual fuses from NAND
    bla HV_HvpGetFlashBaseAddress
 
@@ -296,6 +300,8 @@ MAKEPATCH HV_FlagFixer
    subi %r3, %r3, 0x60
    li %r5, 0xc
    MAKEBRANCHL HV_HvpFlashCopy
+	
+.endif
 
    li %r3, '!'
    bl PrintChar
@@ -325,6 +331,7 @@ charwait:
    blr
 9:
 
+.ifdef vfuses
 # ============================================================================
 # FixFusesAddr
 # ============================================================================
@@ -334,6 +341,7 @@ MAKEPATCH FixFusesAddr
    addi %r3, %r3, -0x60
    blr
 9:
+.endif
 
 #
 # Additional patches for RGLoader
@@ -930,7 +938,7 @@ loc_B610:
 	li  %r3, 0
 	KMAKEBRANCH (ldBranchAddr+4)
 1:
-    .string "\\Device\\Flash\\RGLoader.xex\0"
+    .string "\\SystemRoot\\RGLoader.xex\0"
 2:
 	.align 2
 9:
