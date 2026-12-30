@@ -44,7 +44,15 @@ MAKEPATCH 0xD54
 .endif
 
 #============================================================================
-# Patch out SE hash check panic (Allows arbitrary SE/CE to run)
+# Patch out SE magic check panic 0xB2 (Allows S4/S5 to run)
+#============================================================================
+MAKEPATCH 0xB28
+0:
+   nop
+9:
+
+#============================================================================
+# Patch out SE hash check panic 0xB3 (Allows arbitrary SE/CE to run)
 #============================================================================
 MAKEPATCH 0xC68
 0:
