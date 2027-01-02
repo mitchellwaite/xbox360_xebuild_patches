@@ -62,14 +62,6 @@ MAKEPATCH 0x81D23350
 9:
 
 # ============================================================================
-# Patches XexpCreateDataTableEntry to NOP out a breakpoint
-# ============================================================================
-MAKEPATCH 0x8009FE50
-0:
-	nop
-9:
-
-# ============================================================================
 # CXamTitleLoader::TitleLoaderPrepareRunPostLoadTasks
 # Media Extended Authentication - fix dvd drives for jtags
 # ============================================================================
